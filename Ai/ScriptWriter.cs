@@ -180,10 +180,19 @@ namespace UltraAudioDescriptionMaker.Ai
                 if (gaps.Count > 0)
                 {
                     wp.SetDetail(Strings.LF("wp_gaps", gaps.Count, i + 1, parts));
-                    string fill = await GeminiClient.AskVideoAsync(uri, from, to, low, GapPrompt(lang, from, to, lines, gaps, density), ct, fps, inline);
-                    var (more, _) = Parse(fill, from, to, lang);
-                    foreach (var l in more)
-                        if (gaps.Any(g => l.Time >= g.From - 0.5 && l.Time <= g.To + 0.5)) lines.Add(l);
+                    try
+                    {
+                        string fill = await GeminiClient.AskVideoAsync(uri, from, to, low, GapPrompt(lang, from, to, lines, gaps, density), ct, fps, inline);
+                        var (more, _) = Parse(fill, from, to, lang);
+                        foreach (var l in more)
+                            if (gaps.Any(g => l.Time >= g.From - 0.5 && l.Time <= g.To + 0.5)) lines.Add(l);
+                    }
+                    catch (Exception ex) when (ex is not OperationCanceledException)
+                    {
+                        // filling the gaps is extra: when Google is too busy for it, keep what was written
+                        AppLog.Warn("Filling the gaps was skipped: " + ex.Message);
+                        wp.SetDetail(Strings.L("wp_gaps_skipped"));
+                    }
                 }
                 foreach (var l in lines.OrderBy(l => l.Time))
                     if (result.Lines.Count == 0 || l.Time > result.Lines[^1].Time + 0.8) result.Lines.Add(l);

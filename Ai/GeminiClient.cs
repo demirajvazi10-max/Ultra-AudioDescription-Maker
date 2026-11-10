@@ -24,7 +24,7 @@ namespace UltraAudioDescriptionMaker.Ai
         public const string KeyName = "gemini";
         public static string Key => KeyStore.Load(KeyName);
         /// <summary>Forget the chosen model (after the key changed).</summary>
-        public static void Reset() { _model = null; _modelForKey = null; _alternatives = new List<string>(); }
+        public static void Reset() { _model = null; _modelForKey = null; _alternatives = new List<string>(); _preferred = null; }
         public static bool HasKey => !string.IsNullOrEmpty(Key);
 
         private const string Base = "https://generativelanguage.googleapis.com/v1beta/";
@@ -33,6 +33,9 @@ namespace UltraAudioDescriptionMaker.Ai
         private static string _modelForKey;
         /// <summary>The other Flash models this key can use, newest first: used when the chosen one is overloaded.</summary>
         private static List<string> _alternatives = new List<string>();
+        /// <summary>A Flash model that answered after the chosen one was overloaded: tried first for a while.</summary>
+        private static string _preferred;
+        private static DateTime _preferredUntil;
 
         public static string LanguageName(string lang) => Languages.PromptName(lang);
 
@@ -72,12 +75,60 @@ namespace UltraAudioDescriptionMaker.Ai
         /// </summary>
         private static bool IsBusy(int status) => status == 429 || status == 500 || status == 502 || status == 503 || status == 504;
 
-        /// <summary>Another Flash model to try when <paramref name="current"/> stays overloaded (null when there is none left).</summary>
+        /// <summary>Another Flash model to try when <paramref name="current"/> is overloaded (null when every one was tried).</summary>
         private static string OtherModel(string current, ISet<string> tried)
         {
-            foreach (var m in _alternatives.Append("gemini-flash-latest"))
-                if (m != current && !tried.Contains(m)) return m;
+            foreach (var m in new[] { _model }.Concat(_alternatives).Append("gemini-flash-latest"))
+                if (m != null && m != current && !tried.Contains(m)) return m;
             return null;
+        }
+
+        /// <summary>The model to start with: the one that answered last when the newest was overloaded, for 20 minutes.</summary>
+        private static string StartModel(string chosen) =>
+            _preferred != null && DateTime.UtcNow < _preferredUntil ? _preferred : chosen;
+
+        /// <summary>Remembers which model answered, so the next request does not start with an overloaded one.</summary>
+        private static void Answered(string model)
+        {
+            if (model == _model) _preferred = null;
+            else { _preferred = model; _preferredUntil = DateTime.UtcNow.AddMinutes(20); }
+        }
+
+        /// <summary>
+        /// One request's way through busy Google servers: on "high demand" (503) or another busy answer the next
+        /// Flash model is tried at once; when every model is busy, it waits (20, 40, 60 s) and goes round again.
+        /// </summary>
+        private sealed class Fallback
+        {
+            private readonly HashSet<string> _tried = new HashSet<string>();
+            private readonly Action<string> _onState;
+            private int _rounds;
+            public string Model { get; private set; }
+
+            public Fallback(string start, Action<string> onState) { Model = start; _tried.Add(start); _onState = onState; }
+
+            public void Use(string model) { Model = model; _tried.Add(model); }
+
+            /// <summary>False when it is time to give up.</summary>
+            public async Task<bool> NextAsync(int status, CancellationToken ct)
+            {
+                string other = OtherModel(Model, _tried);
+                if (other != null)
+                {
+                    AppLog.Warn($"Gemini {Model} is busy ({status}); trying {other}.");
+                    _onState?.Invoke("model|" + other);
+                    Use(other);
+                    return true;
+                }
+                if (++_rounds > 3) return false;
+                int wait = 20 * _rounds;
+                AppLog.Warn($"Gemini: every Flash model is busy ({status}); waiting {wait} s and trying again.");
+                _onState?.Invoke("busy|" + wait);
+                await Task.Delay(TimeSpan.FromSeconds(wait), ct);
+                _tried.Clear();
+                Use(_model ?? Model);
+                return true;
+            }
         }
 
         private static Version ParseVersion(string v)
@@ -95,18 +146,19 @@ namespace UltraAudioDescriptionMaker.Ai
             return SendAsync(parts, new { temperature = 0.2, maxOutputTokens = 1024 }, _http, ct, key);
         }
 
-        private static async Task<string> SendAsync(List<object> parts, object generationConfig, HttpClient http, CancellationToken ct, string key = null)
+        private static Task<string> SendAsync(List<object> parts, object generationConfig, HttpClient http, CancellationToken ct, string key = null) =>
+            SendAsync(parts, _ => generationConfig, http, ct, key);
+
+        /// <summary>One request without streaming; <paramref name="configFor"/> makes the settings for the model that is tried.</summary>
+        private static async Task<string> SendAsync(List<object> parts, Func<string, object> configFor, HttpClient http, CancellationToken ct, string key = null)
         {
             key ??= Key;
             if (string.IsNullOrEmpty(key)) throw new InvalidOperationException("No Gemini key.");
-            string model = await ModelAsync(key, ct);
-            var body = new { contents = new[] { new { parts } }, generationConfig };
-            string json = JsonConvert.SerializeObject(body);
-
-            var tried = new HashSet<string> { model };
-            int busyHere = 0;
+            var fb = new Fallback(StartModel(await ModelAsync(key, ct)), null);
             for (int attempt = 0; ; attempt++)
             {
+                string model = fb.Model;
+                string json = JsonConvert.SerializeObject(new { contents = new[] { new { parts } }, generationConfig = configFor(model) });
                 using var req = new HttpRequestMessage(HttpMethod.Post, $"{Base}models/{model}:generateContent")
                 {
                     Content = new StringContent(json, Encoding.UTF8, "application/json")
@@ -114,23 +166,11 @@ namespace UltraAudioDescriptionMaker.Ai
                 req.Headers.Add("x-goog-api-key", key);
                 using var resp = await http.SendAsync(req, ct);
                 string text = await resp.Content.ReadAsStringAsync(ct);
-                if (IsBusy((int)resp.StatusCode) && attempt < 7)
+                if (IsBusy((int)resp.StatusCode) && await fb.NextAsync((int)resp.StatusCode, ct)) continue;
+                if ((int)resp.StatusCode == 404 && model != "gemini-flash-latest")
                 {
-                    // Google is busy: wait and try again; when this model stays overloaded, try another Flash model
-                    busyHere++;
-                    string other = busyHere >= 2 ? OtherModel(model, tried) : null;
-                    if (other != null)
-                    {
-                        AppLog.Warn($"Gemini {model} is busy ({(int)resp.StatusCode}); trying {other}.");
-                        model = other; tried.Add(other); busyHere = 0;
-                        continue;
-                    }
-                    await Task.Delay(TimeSpan.FromSeconds(Math.Min(60, 15 * busyHere)), ct);
-                    continue;
-                }
-                if ((int)resp.StatusCode == 404 && attempt == 0 && model != "gemini-flash-latest")
-                {
-                    model = _model = "gemini-flash-latest";   // the chosen model went away
+                    if (model == _model) _model = "gemini-flash-latest";   // the chosen model went away
+                    fb.Use("gemini-flash-latest");
                     continue;
                 }
                 if (!resp.IsSuccessStatusCode)
@@ -139,6 +179,7 @@ namespace UltraAudioDescriptionMaker.Ai
                     try { msg = JObject.Parse(text)["error"]?["message"]?.ToString(); } catch { }
                     throw new InvalidOperationException("Gemini: " + (msg ?? resp.StatusCode.ToString()));
                 }
+                Answered(model);
                 var answer = JObject.Parse(text)["candidates"]?[0]?["content"]?["parts"] as JArray;
                 string result = answer == null ? null
                     : string.Concat(answer.Where(p => p["thought"]?.Value<bool>() != true).Select(p => p["text"]?.ToString()));
@@ -269,11 +310,10 @@ namespace UltraAudioDescriptionMaker.Ai
                                                        CancellationToken ct, double fps = 2, byte[] inline = null)
         {
             var parts = new List<object> { VideoPart(fileUri, inline, from, to, fps), new { text = prompt } };
-            string model = await ModelAsync(Key, ct);
-            try { return await SendAsync(parts, VideoConfig(model, lowResolution, true), _longHttp, ct); }
+            try { return await SendAsync(parts, m => VideoConfig(m, lowResolution, true), _longHttp, ct); }
             catch (InvalidOperationException ex) when (IsThinkingError(ex.Message))
             {
-                return await SendAsync(parts, VideoConfig(model, lowResolution, false), _longHttp, ct);
+                return await SendAsync(parts, m => VideoConfig(m, lowResolution, false), _longHttp, ct);
             }
         }
 
@@ -291,36 +331,17 @@ namespace UltraAudioDescriptionMaker.Ai
             var parts = new List<object> { VideoPart(fileUri, inline, from, to, fps), new { text = prompt } };
             string key = Key;
             if (string.IsNullOrEmpty(key)) throw new InvalidOperationException("No Gemini key.");
-            string model = await ModelAsync(key, ct);
+            var fb = new Fallback(StartModel(await ModelAsync(key, ct)), onState);
             bool limitThinking = true;
-            string json = JsonConvert.SerializeObject(new { contents = new[] { new { parts } }, generationConfig = VideoConfig(model, lowResolution, limitThinking) });
-
-            int quietRetries = 0, busyHere = 0;
-            var tried = new HashSet<string> { model };
-
-            // Google is busy: wait and say so; when the model stays overloaded, switch to another Flash model.
-            // Returns false when nothing is left to try.
-            async Task<bool> WaitOrSwitch()
-            {
-                busyHere++;
-                string other = busyHere >= 2 ? OtherModel(model, tried) : null;
-                if (other != null)
-                {
-                    AppLog.Info($"Gemini: trying {other} instead of {model}.");
-                    onState?.Invoke("model|" + other);
-                    model = other; tried.Add(other); busyHere = 0; limitThinking = true;
-                    json = JsonConvert.SerializeObject(new { contents = new[] { new { parts } }, generationConfig = VideoConfig(model, lowResolution, true) });
-                    return true;
-                }
-                if (busyHere > 4) return false;
-                int wait = Math.Min(60, 15 * busyHere);
-                onState?.Invoke("busy|" + wait);
-                await Task.Delay(TimeSpan.FromSeconds(wait), ct);
-                return true;
-            }
+            int quietRetries = 0;
+            string triedModel = null;
 
             for (int attempt = 0; ; attempt++)
             {
+                string model = fb.Model;
+                if (model != triedModel) limitThinking = true;   // another model: try it with the short thinking again
+                triedModel = model;
+                string json = JsonConvert.SerializeObject(new { contents = new[] { new { parts } }, generationConfig = VideoConfig(model, lowResolution, limitThinking) });
                 using var watchdog = CancellationTokenSource.CreateLinkedTokenSource(ct);
                 watchdog.CancelAfter(TimeSpan.FromMinutes(5));
                 try
@@ -331,14 +352,11 @@ namespace UltraAudioDescriptionMaker.Ai
                     };
                     req.Headers.Add("x-goog-api-key", key);
                     using var resp = await _longHttp.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, watchdog.Token);
-                    if (IsBusy((int)resp.StatusCode) && attempt < 8)
+                    if (IsBusy((int)resp.StatusCode) && await fb.NextAsync((int)resp.StatusCode, ct)) continue;
+                    if ((int)resp.StatusCode == 404 && model != "gemini-flash-latest")
                     {
-                        AppLog.Warn($"Gemini {model} is busy ({(int)resp.StatusCode}).");
-                        if (await WaitOrSwitch()) continue;
-                    }
-                    if ((int)resp.StatusCode == 404 && attempt == 0 && model != "gemini-flash-latest")
-                    {
-                        model = _model = "gemini-flash-latest";
+                        if (model == _model) _model = "gemini-flash-latest";
+                        fb.Use("gemini-flash-latest");
                         continue;
                     }
                     if (!resp.IsSuccessStatusCode)
@@ -351,7 +369,6 @@ namespace UltraAudioDescriptionMaker.Ai
                         {
                             // this model does not take the thinking setting: the same request without it
                             limitThinking = false;
-                            json = JsonConvert.SerializeObject(new { contents = new[] { new { parts } }, generationConfig = VideoConfig(model, lowResolution, false) });
                             continue;
                         }
                         throw new InvalidOperationException("Gemini: " + (msg ?? resp.StatusCode.ToString()));
@@ -372,7 +389,7 @@ namespace UltraAudioDescriptionMaker.Ai
                         {
                             // "high demand" can also arrive inside the stream; before any text, it is retried like the rest
                             int code = chunk["error"]?["code"]?.Value<int?>() ?? 0;
-                            if (text.Length == 0 && IsBusy(code) && attempt < 8) throw new BusyException();
+                            if (text.Length == 0 && IsBusy(code)) throw new BusyException(code);
                             throw new InvalidOperationException("Gemini: " + chunk["error"]?["message"]);
                         }
                         var pieces = chunk["candidates"]?[0]?["content"]?["parts"] as JArray;
@@ -386,12 +403,13 @@ namespace UltraAudioDescriptionMaker.Ai
                         }
                         if (grew) onText?.Invoke(text.ToString());
                     }
+                    Answered(model);
                     return text.ToString().Trim();
                 }
-                catch (BusyException)
+                catch (BusyException busy)
                 {
                     AppLog.Warn($"Gemini {model} became busy before it wrote anything.");
-                    if (!await WaitOrSwitch()) throw new InvalidOperationException("Gemini: the model is overloaded; please try again in a few minutes.");
+                    if (!await fb.NextAsync(busy.Status, ct)) throw new InvalidOperationException("Gemini: every model is overloaded; please try again in a few minutes.");
                 }
                 catch (OperationCanceledException) when (!ct.IsCancellationRequested && quietRetries < 1)
                 {
@@ -404,7 +422,11 @@ namespace UltraAudioDescriptionMaker.Ai
         }
 
         /// <summary>Google became busy inside a streamed answer, before any text arrived.</summary>
-        private sealed class BusyException : Exception { }
+        private sealed class BusyException : Exception
+        {
+            public int Status { get; }
+            public BusyException(int status) { Status = status; }
+        }
 
         /// <summary>A public YouTube video that Gemini can watch directly from its link.</summary>
         public static bool IsYouTube(string url) =>
