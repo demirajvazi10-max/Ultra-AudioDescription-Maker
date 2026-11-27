@@ -2,6 +2,8 @@
 
 *Creative tools that start with the keyboard, not the mouse.*
 
+[![Ultra Audio Description Maker on AlternativeTo](https://alternativeto.net/static/badges/badge-compact-color.svg)](https://alternativeto.net/software/ultra-audio-description-maker/about/)
+
 Ultra Audio Description Maker adds **audio description** to any video: a natural voice that tells blind and visually impaired viewers what is happening on screen — who is there, where we are, what they do, and any text that appears. Every description is heard **at the exact moment of its action**, the way it is done on Netflix.
 
 It comes in three parts that work together:
