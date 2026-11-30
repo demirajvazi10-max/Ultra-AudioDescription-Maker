@@ -70,5 +70,11 @@
         <Setter Property="Foreground" Value="{DynamicResource TextPrimary}"/>
         <Setter Property="Padding" Value="0,6,0,3"/>
     </Style>
-    <!-- Menus keep the Windows look: their drop-down template ignores theme colours -->
+    <!-- Menus keep the Windows look: the menu bar and its drop-downs are drawn by Windows on a
+         light background and ignore theme colours. Their text must use the system menu text colour
+         too; otherwise the window's light theme text was inherited and the item names in the
+         drop-downs were unreadable (light text on a light background). -->
+    <Style TargetType="MenuItem">
+        <Setter Property="Foreground" Value="{DynamicResource {x:Static SystemColors.MenuTextBrushKey}}"/>
+    </Style>
 </ResourceDictionary>

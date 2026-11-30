@@ -134,6 +134,7 @@ namespace UltraAudioDescriptionMaker.Core
             ["st_text_saved"] = ("Saved, {0}.", "Sačuvano, {0}."),
             ["st_script_applied"] = ("The script is applied: {0} descriptions.", "Skripta je primenjena: broj opisa {0}."),
             ["st_imported"] = ("Imported {0} descriptions.", "Uvezeno opisa: {0}."),
+            ["st_lang_from_text"] = ("The descriptions are written in {0}, so the project language and voice were set to it.", "Opisi su napisani na jeziku {0}, pa su jezik projekta i glas podešeni na njega."),
             ["st_undone"] = ("Undone.", "Poništeno."),
             ["st_redone"] = ("Redone.", "Vraćeno."),
             ["st_nothing_undo"] = ("Nothing to undo.", "Nema šta da se poništi."),

@@ -74,7 +74,12 @@ namespace UltraAudioDescriptionMaker.UI
             BuildButtons();
             ApplyTexts();
 
-            LineList.SelectionChanged += (s, e) => LoadEditor();
+            LineList.SelectionChanged += (s, e) =>
+            {
+                LoadEditor();
+                // sighted users see the frame the description belongs to; silent, playback is not started
+                if (Selected != null && _player != null && !_player.IsPlaying) _player.ShowFrame(Selected.Time);
+            };
             LineList.PreviewKeyDown += List_PreviewKeyDown;
             LineList.MouseDoubleClick += (s, e) => { if (Selected != null) _ = PreviewAsync(Selected); };
             TimeBox.PreviewKeyDown += Editor_PreviewKeyDown;
@@ -622,6 +627,21 @@ namespace UltraAudioDescriptionMaker.UI
             FocusList();
         }
 
+        /// <summary>
+        /// Imported text written with Serbian/Croatian/Bosnian letters (č ć š ž đ or Cyrillic) is
+        /// not English: returns "sr" then, unless the project is already in one of those languages.
+        /// Returns null when the text gives no clear sign (the project language stays as it is).
+        /// </summary>
+        private string GuessLanguage(IEnumerable<string> texts)
+        {
+            string all = string.Concat(texts ?? Enumerable.Empty<string>());
+            bool southSlavic = all.IndexOfAny("čćšžđČĆŠŽĐ".ToCharArray()) >= 0
+                               || all.Any(c => c >= '\u0400' && c <= '\u04FF');
+            if (!southSlavic) return null;
+            string cur = _project?.Language;
+            return cur is "sr" or "hr" or "bs" ? null : "sr";
+        }
+
         private void ImportScript()
         {
             if (!RequireProject()) return;
@@ -632,8 +652,14 @@ namespace UltraAudioDescriptionMaker.UI
                 var lines = ScriptImport.Read(dlg.FileName);
                 if (lines.Count == 0) { Say(L("err_import_empty")); return; }
                 PushUndo();
+                string lang = GuessLanguage(lines.Select(l => l.Text));
+                if (lang != null && lang != _project.Language)
+                {
+                    _project.Language = lang;
+                    if (!VoiceEngine.Fits(_project.Voice, _project.Language)) _project.Voice = VoiceEngine.DefaultVoice(_project.Language);
+                }
                 Restore(lines.Select(l => (l.Time, l.Text)).ToList());
-                Say(LF("st_imported", lines.Count));
+                Say(LF("st_imported", lines.Count) + (lang != null ? " " + LF("st_lang_from_text", Languages.Native(_project.Language)) : ""));
             }
             catch (Exception ex) { AppLog.Error("Importing a script", ex); Say(LF("err_failed", ex.Message)); }
             FocusList();

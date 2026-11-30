@@ -2,8 +2,6 @@
 
 *Creative tools that start with the keyboard, not the mouse.*
 
-[![Ultra Audio Description Maker on AlternativeTo](https://alternativeto.net/static/badges/badge-compact-color.svg)](https://alternativeto.net/software/ultra-audio-description-maker/about/)
-
 Ultra Audio Description Maker adds **audio description** to any video: a natural voice that tells blind and visually impaired viewers what is happening on screen — who is there, where we are, what they do, and any text that appears. Every description is heard **at the exact moment of its action**, the way it is done on Netflix.
 
 It comes in three parts that work together:
@@ -15,6 +13,13 @@ It comes in three parts that work together:
 | [**Android app**](#the-android-app) | Share a video from the YouTube app and watch it with descriptions on the phone | [APK](../../releases/latest) |
 
 It is part of the [Ultra suite](https://github.com/demirajvazi10-max) of accessible creative software, built on the audio description engine of Ultra Video Editor. It is made for anyone who describes or watches videos — independent filmmakers, YouTubers, schools, organisations, professional describers and viewers — and it works the same with a screen reader (JAWS, NVDA, Narrator, TalkBack) and with a mouse or touch.
+## Screenshots
+
+![Ultra Audio Description Maker main window: the video, the list of descriptions with their times, and the playback controls](screenshots/ultra-adm-1-main.png)
+
+![The Descriptions menu with commands for adding, editing and timing descriptions](screenshots/ultra-adm-2-descriptions-menu.png)
+
+![Write descriptions with AI: how (Gemini or a local model), how many descriptions, speed and precision, the language, and what to do with the descriptions already in the list](screenshots/ultra-adm-3-write-with-ai.png)
 
 ## Contents
 
@@ -105,6 +110,7 @@ Every spoken sentence is kept in a voice cache, so previewing, re-checking and e
 - The focus is never lost: after a dialog closes, the focus returns to the list of descriptions.
 - Dark, light and high-contrast colours, with a clear focus frame for keyboard users who can see. "Like Windows" switches to high contrast automatically.
 - The video picture can be hidden in Settings for a pure audio workflow.
+- Selecting a description shows its frame in the video picture, silently and without starting playback, so anyone who can see checks at a glance what is being described.
 - `Ctrl+Shift+E` opens all descriptions as plain text (`mm:ss.s | text` per line), easy to read and edit line by line with a screen reader.
 - The interface is in English (the default) and Serbian: **Tools → Language / Jezik** switches at once, without restarting.
 
@@ -142,7 +148,7 @@ Every spoken sentence is kept in a voice cache, so previewing, re-checking and e
 
 ### Projects
 
-A project (`.uad`) keeps the video path, the descriptions, the language and voice, and the dialogue map. When a project is saved next to its video, opening the video offers to open the project too. Scripts can also be imported from text, WebVTT and SRT files.
+A project (`.uad`) keeps the video path, the descriptions, the language and voice, and the dialogue map. When a project is saved next to its video, opening the video offers to open the project too. Scripts can also be imported from text, WebVTT and SRT files. When an imported script is written in Serbian, Croatian or Bosnian letters (č, ć, š, ž, đ or Cyrillic) and the project is set to another language, the project language and voice switch to Serbian, and the program says so.
 
 ### Requirements
 

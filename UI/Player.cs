@@ -34,6 +34,7 @@ namespace UltraAudioDescriptionMaker.UI
         private double _lastTick;
         private double _pendingSeek = -1;
         private double _parked;   // position while nothing is loaded into VLC's playback yet
+        private bool _frameOnly;  // started only to show one still frame (muted, pauses at once)
 
         /// <summary>The descriptions to play over the video (null = none).</summary>
         public Func<IReadOnlyList<AdLine>> Lines;
@@ -63,6 +64,22 @@ namespace UltraAudioDescriptionMaker.UI
             {
                 double seek = _pendingSeek;
                 _pendingSeek = -1;
+                if (_frameOnly)
+                {
+                    // ShowFrame: jump to the frame, stop there, give the sound back
+                    _frameOnly = false;
+                    ThreadPool.QueueUserWorkItem(_ =>
+                    {
+                        try
+                        {
+                            if (seek >= 0) _mp.Time = (long)(seek * 1000);
+                            _mp.SetPause(true);
+                            _mp.Mute = false;
+                        }
+                        catch { }
+                    });
+                    return;
+                }
                 if (seek >= 0) ThreadPool.QueueUserWorkItem(_ => { try { _mp.Time = (long)(seek * 1000); } catch { } });
             };
             _mp.EndReached += (s, e) => _ui.BeginInvoke(new Action(() =>
@@ -113,6 +130,8 @@ namespace UltraAudioDescriptionMaker.UI
         public void Play(double? from = null)
         {
             if (_media == null) return;
+            // a still frame that is still being fetched must not pause this real playback
+            if (_frameOnly) { _frameOnly = false; try { _mp.Mute = false; } catch { } }
             double start = from ?? Position;
             if (Length > 0 && start >= Length - 0.2) start = 0;
             var state = _mp.State;
@@ -165,6 +184,31 @@ namespace UltraAudioDescriptionMaker.UI
             _lastTick = seconds - 0.001;
             _lastVlcMs = -1;
             Tick?.Invoke(seconds);
+        }
+
+        /// <summary>
+        /// Shows the still frame at <paramref name="seconds"/> in the video area, silently and
+        /// without starting playback. Does nothing while the video is playing.
+        /// </summary>
+        public void ShowFrame(double seconds)
+        {
+            if (_media == null) return;
+            seconds = Math.Clamp(seconds, 0, Length > 0 ? Length : double.MaxValue);
+            var state = _mp.State;
+            if (state == VLCState.Playing || _frameOnly) return;
+            if (state is VLCState.Paused or VLCState.Buffering)
+            {
+                Seek(seconds);   // VLC redraws the frame when a paused video is moved
+                return;
+            }
+            // Nothing decoded yet: start muted, jump to the frame and pause (see the Playing handler)
+            _frameOnly = true;
+            _pendingSeek = seconds;
+            _parked = seconds;
+            _lastTick = seconds - 0.001;
+            _lastVlcMs = -1;
+            try { _mp.Mute = true; _mp.Play(); }
+            catch { _frameOnly = false; _pendingSeek = -1; }
         }
 
         private void OnTick()
