@@ -9,7 +9,7 @@
 		<AssemblyName>UltraAudioDescriptionMaker</AssemblyName>
 		<RootNamespace>UltraAudioDescriptionMaker</RootNamespace>
 		<!-- The only place to change before a GitHub release; the About box reads it. -->
-		<Version>0.1.4</Version>
+		<Version>0.1.5</Version>
 		<Product>Ultra Audio Description Maker</Product>
 		<Company>Demir Ajvazi</Company>
 		<Authors>Demir Ajvazi</Authors>
