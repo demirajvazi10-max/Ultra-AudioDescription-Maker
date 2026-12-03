@@ -25,7 +25,7 @@ namespace UltraAudioDescriptionMaker.UI
         public LineItem(AdLine line, Func<string> lang) { Line = line; _lang = lang; }
 
         public string TimeLabel => TimeText.Format(Line.Time);
-        public string Text => Line.Text;
+        public string Text => Line.IsTranslation ? Strings.L("kind_tr") + " " + Line.SpokenText : Line.Text;
         public string StatusLabel => MainWindow.ShortStatus(Line);
         public Visibility StatusVisibility => string.IsNullOrEmpty(StatusLabel) ? Visibility.Collapsed : Visibility.Visible;
 
@@ -34,7 +34,7 @@ namespace UltraAudioDescriptionMaker.UI
         {
             get
             {
-                string s = $"{TimeLabel}  {Line.Text}";
+                string s = $"{TimeLabel}  {Text}";
                 if (AppSettings.Current.ListReadsTiming && Line.HasProblem) s += ". " + StatusLabel;
                 return s;
             }
@@ -225,7 +225,10 @@ namespace UltraAudioDescriptionMaker.UI
                 Item("m_forward", "Alt+Right", () => SeekBy(+5)),
                 Item("m_goto", "Ctrl+G", GoToTime),
                 Item("m_goto_line", "Enter", GoToSelected),
-                Item("m_position", "F9", SayPosition)));
+                Item("m_position", "F9", SayPosition),
+                "-",
+                Item("m_mark", "Ctrl+M", SetMark),
+                Item("m_clear_marks", "Ctrl+Shift+M", ClearMarks)));
             var language = new MenuItem { Header = "_Language / Jezik" };
             foreach (var (code, name) in new[] { ("en", "English"), ("sr", "Srpski") })
             {
@@ -299,6 +302,8 @@ namespace UltraAudioDescriptionMaker.UI
             else if (ctrl && !alt && !shift && key == Key.G) GoToTime();
             else if (ctrl && !alt && !shift && key == Key.L) _ = OpenLinkAsync();
             else if (ctrl && !alt && !shift && key == Key.T) SetTimeToPosition();
+            else if (ctrl && !alt && !shift && key == Key.M) SetMark();
+            else if (ctrl && !alt && shift && key == Key.M) ClearMarks();
             else if (ctrl && !alt && !shift && key == Key.P) { if (Selected != null) _ = PreviewAsync(Selected); }
             else if (ctrl && !alt && shift && key == Key.P) OpenSettings();
             else if (ctrl && !alt && !shift && key == Key.Z && !InTextBox) Undo();
@@ -657,6 +662,7 @@ namespace UltraAudioDescriptionMaker.UI
                 {
                     _project.Language = lang;
                     if (!VoiceEngine.Fits(_project.Voice, _project.Language)) _project.Voice = VoiceEngine.DefaultVoice(_project.Language);
+                    if (_project.Voice2 != null && !VoiceEngine.Fits(_project.Voice2, _project.Language)) _project.Voice2 = null;
                 }
                 Restore(lines.Select(l => (l.Time, l.Text)).ToList());
                 Say(LF("st_imported", lines.Count) + (lang != null ? " " + LF("st_lang_from_text", Languages.Native(_project.Language)) : ""));
@@ -708,7 +714,9 @@ namespace UltraAudioDescriptionMaker.UI
                 _project = new AdProject
                 {
                     VideoPath = path, Duration = length, Language = lang,
-                    Voice = VoiceEngine.Fits(s.Voice, lang) ? s.Voice : VoiceEngine.DefaultVoice(lang)
+                    Voice = VoiceEngine.Fits(s.Voice, lang) ? s.Voice : VoiceEngine.DefaultVoice(lang),
+                    Voice2 = VoiceEngine.Fits(s.Voice2, lang) && s.Voice2 != s.Voice ? s.Voice2 : null,
+                    ScreenText = s.ScreenText ?? "Same"
                 };
                 // a project saved next to the video before? open that instead
                 string beside = Path.ChangeExtension(path, AdProject.Extension);
@@ -758,6 +766,8 @@ namespace UltraAudioDescriptionMaker.UI
                 if (p.Duration < 0.5) p.Duration = await Ffmpeg.DurationAsync(p.VideoPath, CancellationToken.None);
                 if (!Languages.IsKnown(p.Language)) p.Language = AppSettings.Current.DescLanguage;
                 if (!VoiceEngine.Fits(p.Voice, p.Language)) p.Voice = VoiceEngine.DefaultVoice(p.Language);
+                if (p.Voice2 != null && !VoiceEngine.Fits(p.Voice2, p.Language)) p.Voice2 = null;
+                p.ScreenText ??= "Same";
                 _project = p;
                 _undo.Clear(); _redo.Clear();
                 _player?.Open(p.VideoPath, p.Duration);
@@ -924,6 +934,7 @@ namespace UltraAudioDescriptionMaker.UI
             {
                 _project.Language = dlg.Language;
                 if (!VoiceEngine.Fits(_project.Voice, _project.Language)) _project.Voice = VoiceEngine.DefaultVoice(_project.Language);
+                if (_project.Voice2 != null && !VoiceEngine.Fits(_project.Voice2, _project.Language)) _project.Voice2 = null;
             }
             var wp = new WorkProgress(L(s.AiSource == "local" ? "wp_title_local" : "wp_title_gemini")) { ExtraSteps = dlg.PrepareVoices ? 1 : 0 };
             var ct = BeginWork(wp);
@@ -949,16 +960,19 @@ namespace UltraAudioDescriptionMaker.UI
                 if (r.Cuts.Count > 0) _project.Cuts = r.Cuts;
                 Changed();
                 RefreshList(_project.Lines.FirstOrDefault());
+                // what the describer must know about this result is said with it, not hidden in the log
+                string warn = AiWarnings(r);
                 if (dlg.PrepareVoices)
                 {
                     chain = true;
-                    Say(LF("st_written", r.Lines.Count, r.Speech.Count));
+                    Say(LF("st_written", r.Lines.Count, r.Speech.Count) + warn);
                 }
                 else
                 {
-                    Ui.Sound(true);
-                    Say(LF("st_written", r.Lines.Count, r.Speech.Count) + " " + Took(wp));
+                    Ui.Sound(warn.Length == 0);
+                    Say(LF("st_written", r.Lines.Count, r.Speech.Count) + warn + " " + Took(wp));
                 }
+                if (warn.Length > 0) _aiWarning = warn.Trim();
             }
             catch (OperationCanceledException) { Say(L("st_stopped")); }
             catch (InvalidOperationException ex) when (ex.Message is "no_gemini_key" or "no_model" or "no_picture" or "prepare_failed" or "ffmpeg_missing")
@@ -975,7 +989,25 @@ namespace UltraAudioDescriptionMaker.UI
                 await VoicesAsync(wp, wp.Steps, true);
                 EndWork();
             }
+            if (_aiWarning != null)
+            {
+                // said again after the voices, so it is not lost under their report, and shown once in a box to read in peace
+                string w = _aiWarning;
+                _aiWarning = null;
+                MessageBox.Show(this, w, L("app_name"), MessageBoxButton.OK, MessageBoxImage.Warning);
+            }
             FocusList();
+        }
+
+        private string _aiWarning;
+
+        /// <summary>The warnings of an AI result as one sentence or two (empty when all is well).</summary>
+        private static string AiWarnings(ScriptResult r)
+        {
+            string w = "";
+            if (r.Warnings.Contains("gaps_failed")) w += " " + L("warn_gaps_failed");
+            if (r.Warnings.Contains("sparse")) w += " " + LF("warn_sparse", r.EmptyStretches);
+            return w;
         }
 
         /// <summary>Prepares every voice and checks the real timing (F8).</summary>
@@ -1069,7 +1101,7 @@ namespace UltraAudioDescriptionMaker.UI
                 }
             }
             catch (OperationCanceledException) { Say(L("st_stopped")); }
-            catch (InvalidOperationException ex) when (ex.Message is "nothing_spoken" or "mix_failed" or "voice_track_failed" or "ffmpeg_missing")
+            catch (InvalidOperationException ex) when (ex.Message is "nothing_spoken" or "mix_failed" or "voice_track_failed" or "ffmpeg_missing" or "part_too_short" or "part_no_voice")
             {
                 Ui.Sound(false);
                 Say(L("err_" + ex.Message));
@@ -1294,6 +1326,41 @@ namespace UltraAudioDescriptionMaker.UI
             Say(LF("st_went_to", TimeText.Format(l.Time)));
         }
 
+        // ── marked part (Ctrl+M), for exporting only a part ──────────────────
+
+        /// <summary>
+        /// Ctrl+M while listening, as in Ultra Video Editor: the first press marks the start of the
+        /// part, the second its end (the two are put in order). A third press starts a new part.
+        /// </summary>
+        private void SetMark()
+        {
+            if (!RequirePlayer()) return;
+            double pos = Math.Round(_player.Position, 1);
+            var p = _project;
+            if (p.MarkFrom == null || (p.MarkFrom != null && p.MarkTo != null))
+            {
+                p.MarkFrom = pos; p.MarkTo = null;
+                Say(LF("st_mark_start", TimeText.Spoken(pos, Strings.Language)));
+            }
+            else
+            {
+                if (Math.Abs(pos - p.MarkFrom.Value) < 0.5) { Say(L("st_mark_same")); return; }
+                double a = Math.Min(p.MarkFrom.Value, pos), b = Math.Max(p.MarkFrom.Value, pos);
+                p.MarkFrom = a; p.MarkTo = b;
+                Say(LF("st_mark_end", TimeText.Spoken(a, Strings.Language), TimeText.Spoken(b, Strings.Language), TimeText.Spoken(b - a, Strings.Language)));
+            }
+            p.Dirty = true;
+        }
+
+        private void ClearMarks()
+        {
+            if (!RequireProject()) return;
+            if (_project.MarkFrom == null && _project.MarkTo == null) { Say(L("st_marks_none")); return; }
+            _project.MarkFrom = _project.MarkTo = null;
+            _project.Dirty = true;
+            Say(L("st_marks_cleared"));
+        }
+
         private void SayPosition()
         {
             if (Busy && _wp != null) { Say(_wp.Describe(true)); return; }   // during long work F9 says how far it is
@@ -1304,6 +1371,10 @@ namespace UltraAudioDescriptionMaker.UI
                              _player.IsPlaying ? L("st_playing") : L("st_not_playing"));
             if (next != null) text += " " + LF("st_next_desc", TimeText.Spoken(next.Time - pos, Strings.Language));
             if (_project.SpeechAt(pos) != null) text += " " + L("st_in_dialogue");
+            if (_project.MarkFrom != null && _project.MarkTo != null)
+                text += " " + LF("st_marked_part", TimeText.Spoken(_project.MarkFrom.Value, Strings.Language), TimeText.Spoken(_project.MarkTo.Value, Strings.Language));
+            else if (_project.MarkFrom != null)
+                text += " " + LF("st_marked_start_only", TimeText.Spoken(_project.MarkFrom.Value, Strings.Language));
             Say(text);
         }
 

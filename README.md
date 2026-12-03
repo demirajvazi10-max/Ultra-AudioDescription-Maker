@@ -29,6 +29,7 @@ It is part of the [Ultra suite](https://github.com/demirajvazi10-max) of accessi
   - [Synchronized, like on Netflix](#synchronized-like-on-netflix)
   - [Export](#export)
   - [Voices and languages](#voices-and-languages)
+  - [Two narrators and translated dialogue](#two-narrators-and-translated-dialogue)
   - [Accessibility](#accessibility)
   - [Keyboard shortcuts](#keyboard-shortcuts)
   - [Projects](#projects)
@@ -74,6 +75,9 @@ Every description starts **at the exact moment of its action** — not before it
 - The program then sharpens the times on the video itself: a description less than a second away from a shot change is moved onto that change, where the new picture really begins.
 - Gemini also maps where people speak or sing. A description that is too long for the free time after its moment is spoken a little faster (up to a limit you choose) instead of being moved.
 - What still does not fit is never hidden. The list says it plainly — *over dialogue*, *runs into dialogue*, *runs into the next description*, or *starts late* — and `F4` jumps to the next description that needs attention. `Ctrl+I` shows a full timing report.
+- A picture that changes slowly (a landscape coming closer, a long flight) is still described along the way, and when someone talks almost all the time (a commentator, radio voices), important things are described anyway, very briefly, over the speech. When Gemini is asked to fill a long stretch without descriptions, it is given concrete moments inside it, so the stretch never comes back empty because "nothing new happens".
+- Credits are not read name by name: Gemini says once that the credits roll and goes on describing what happens beside them, so the descriptions never run past the end of the film.
+- A result with long stretches of picture and no description at all is never handed over in silence. When Gemini could not fill the gaps (for example because the limit of a free key was reached), or whole minutes stayed undescribed, the program says so at the end and shows it once more in a message box.
 
 ### Export
 
@@ -85,7 +89,9 @@ Choose any combination:
 - **Only the description voice**, on silence, as long as the video — for mixing it yourself in another editor.
 - **The script** as plain text (TXT), as a text description track (WebVTT, `Kind: descriptions`) and with times (SRT).
 
-The picture is copied as it is, without re-encoding, whenever the format allows it. For a video that came from a link, the WebVTT file remembers the address, so the [browser extension](#the-browser-extension) and the [Android app](#the-android-app) know which web video it belongs to.
+**Only a part of the video:** mark it while you listen — `Ctrl+M` at the start, `Ctrl+M` again at the end (as in Ultra Video Editor), `Ctrl+Shift+M` clears the marks — or type the start and end in the Export dialog (for example `2:30` and `3:30`). The part is exported with its times in the file name, for example `Big Buck Bunny (2.30-3.30) (audio description).mp4`; its scripts count the times from the start of the part. A short part is ideal for social media, or for sending a sample to a client.
+
+The picture is copied as it is, without re-encoding, whenever the format allows it (an exported part is always encoded, so the picture and the sound start at exactly the same moment). For a video that came from a link, the WebVTT file remembers the address, so the [browser extension](#the-browser-extension) and the [Android app](#the-android-app) know which web video it belongs to.
 
 ### Voices and languages
 
@@ -98,13 +104,21 @@ Descriptions can be written and spoken in Serbian, English, German, Croatian, Bo
 
 Every spoken sentence is kept in a voice cache, so previewing, re-checking and exporting never synthesize the same sentence twice. Serbian descriptions are always written in Latin script.
 
+### Two narrators and translated dialogue
+
+Like on Netflix, where some films are described by one narrator and others by two:
+
+- **Second narrator** (Settings → *Second narrator*): any voice of the same language — for example Nikola next to Sofija. It reads the translations of foreign-language dialogue and, if you choose so, the text read from the screen. With *None*, everything is read by the one narrator.
+- **Foreign-language dialogue** (in the *Write with AI* dialog): when someone speaks a language the viewer may not understand, Gemini writes a spoken translation at the moment the speech begins, as a line starting with `TR:` (for example `01:12.5 | TR: Where are you going?`). You can choose to translate only the parts in another language than the rest of the video (the default), all dialogue that is not in the language of the descriptions, or nothing. A translation is heard over the dialogue it translates (the film sound goes down under it) and is never marked as a problem for that. You can also type `TR:` at the start of any description yourself. In the list it is read as *Translation:*; in the exported WebVTT and SRT files the mark is left out.
+- **Text read from the screen** (Settings → *Text read from the screen*): titles, signs and messages are written in quotation marks (`Text: "The End"`). They can be read like the rest, with a short pause before and after them, a little slower, or by the second narrator — so the listener knows the words are written on the screen.
+
 ### Accessibility
 
 - Every control has a name and, where useful, a help text for the screen reader. Labels have access keys (`Alt` + letter).
 - The keyboard order is the work order: the list of descriptions, the selected description's time and text, its timing, then the buttons.
 - The program speaks only when you asked for something or when long work finishes — it never chatters on its own.
 - **Speed and precision** (in the *Write with AI* dialog): *Balanced* (the default) shows Gemini two pictures a second in low detail and lets it think only briefly — several times faster than full detail, and the times are still sharpened on the shot changes. *Fast* uses one picture a second; *Precise* uses full detail. A short video (up to about five minutes) goes inside the request itself, so there is no upload and no waiting for Google to prepare it.
-- While Gemini writes, its answer streams in, so the percent is real: it shows how far into the video the descriptions have reached ("12 descriptions written, up to 01:40 of 04:12"). When a model is overloaded ("high demand") or Google is busy, the program at once tries the next Flash model the key can use, and says which; when every one is busy, it waits (20, 40, 60 seconds, announced) and goes round again. The model that answered is used first for the next 20 minutes, and the second pass that fills long gaps is skipped, keeping what was written, if Google is still too busy for it; a connection that goes quiet for five minutes is retried by itself.
+- While Gemini writes, its answer streams in, so the percent is real: it shows how far into the video the descriptions have reached ("12 descriptions written, up to 01:40 of 04:12"). When a model is overloaded ("high demand") or Google is busy, the program at once tries the next Flash model the key can use, and says which; when every one is busy, it waits (20, 40, 60 seconds, announced) and goes round again. The model that answered is used first for the next 20 minutes, and the second pass that fills long gaps is skipped, keeping what was written, if Google is still too busy for it — and the program tells you so at the end. That second pass streams too and has its own time limit, so it can never hang; a connection that goes quiet for five minutes is retried by itself, and a second silence ends the request with a clear message instead of waiting forever.
 - Long work shows clear progress: the step ("Step 4 of 6: Gemini is watching and writing the descriptions"), a progress bar, and details such as "part 2 of 3, 14 descriptions so far" or "description 31 of 58", with the running time. The step is announced once when it begins and again at every quarter; **`F9` says the whole state at any moment**. The progress bar can also be reached with `Tab`.
 - Messages are announced with UI Automation notifications, which JAWS, NVDA and Narrator read without moving the focus.
 - The focus is never lost: after a dialog closes, the focus returns to the list of descriptions.
@@ -140,7 +154,9 @@ Every spoken sentence is kept in a voice cache, so previewing, re-checking and e
 | `Ctrl+Shift+X` | Stop long work (AI, voices, export, download) — asks first |
 | `Alt+Left` / `Alt+Right` | 5 seconds back / forward |
 | `Ctrl+G` | Go to a time |
-| `F9` | Say the position and how far the next description is; during long work, how far the work is |
+| `F9` | Say the position and how far the next description is, and the marked part; during long work, how far the work is |
+| `Ctrl+M` | Mark the start, then the end of a part (for exporting only that part) |
+| `Ctrl+Shift+M` | Clear the marked part |
 | `Ctrl+Shift+E` | Edit all descriptions as text |
 | `Ctrl+Z` / `Ctrl+Y` | Undo / redo |
 | `Ctrl+Shift+P` | Settings |
@@ -182,7 +198,7 @@ Sites that protect their video with DRM (most paid streaming services) do not le
 
 ### Installing the extension
 
-Until the extension is in the stores:
+The extension has been submitted to Microsoft Edge Add-ons and is waiting for Microsoft's review. Until it appears there:
 
 1. Download `UltraAudioDescription-extension-….zip` from [Releases](../../releases/latest) and unpack it into a folder you keep.
 2. Open `edge://extensions` (or `chrome://extensions`) and turn on **Developer mode**.

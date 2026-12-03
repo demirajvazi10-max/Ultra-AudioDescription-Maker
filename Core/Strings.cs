@@ -65,6 +65,8 @@ namespace UltraAudioDescriptionMaker.Core
             ["m_goto"] = ("_Go to time…", "_Idi na vreme…"),
             ["m_goto_line"] = ("Go to the selected _description", "Idi na izabrani _opis"),
             ["m_position"] = ("Say the p_osition", "Izgovori _poziciju"),
+            ["m_mark"] = ("_Mark the start, then the end of a part", "Označi početak, pa _kraj dela"),
+            ["m_clear_marks"] = ("Clea_r the marked part", "_Ukloni oznake dela"),
             ["m_tools"] = ("_Tools", "_Alati"),
             ["m_settings"] = ("_Settings…", "_Podešavanja…"),
             ["m_log"] = ("Open the l_og", "Otvori _dnevnik grešaka"),
@@ -141,6 +143,16 @@ namespace UltraAudioDescriptionMaker.Core
             ["st_nothing_redo"] = ("Nothing to redo.", "Nema šta da se vrati."),
             ["st_writing_start"] = ("Writing the descriptions. F9 says how far it is; Ctrl+Shift+X stops the work.", "Pišem opise. F9 govori dokle je stiglo; Ctrl+Shift+X prekida posao."),
             ["st_written"] = ("Done: {0} descriptions written, {1} stretches of speech found.", "Gotovo: napisano {0} opisa, pronađeno {1} delova sa govorom."),
+            ["warn_gaps_failed"] = ("Attention: Gemini did not answer when asked to fill the stretches without descriptions, so some of the video may be left undescribed.", "Pažnja: Gemini nije odgovorio kad je trebalo da popuni delove bez opisa, pa je deo videa možda ostao neopisan."),
+            ["warn_sparse"] = ("Attention: {0} long stretches of the video have no description at all. Write again with F5 (the limit of the free Gemini key may have been reached), or fill them in by hand.", "Pažnja: {0} dužih delova videa nema nijedan opis. Napiši opise ponovo sa F5 (možda je potrošen limit besplatnog Gemini ključa), ili ih dopuni ručno."),
+            ["kind_tr"] = ("Translation:", "Prevod:"),
+            ["st_mark_start"] = ("Start of the part marked at {0}. Press Ctrl+M again at its end.", "Početak dela označen na {0}. Na kraju dela ponovo pritisni Ctrl+M."),
+            ["st_mark_same"] = ("That is where the start is. Move on and press Ctrl+M at the end of the part.", "Tu je već početak. Pomeri se i pritisni Ctrl+M na kraju dela."),
+            ["st_mark_end"] = ("Part marked: from {0} to {1}, {2} long. Export it with Ctrl+E.", "Deo označen: od {0} do {1}, dužine {2}. Izvezi ga sa Ctrl+E."),
+            ["st_marks_none"] = ("No part is marked.", "Nijedan deo nije označen."),
+            ["st_marks_cleared"] = ("The marked part was cleared.", "Oznake dela su uklonjene."),
+            ["st_marked_part"] = ("Marked part: from {0} to {1}.", "Označeni deo: od {0} do {1}."),
+            ["st_marked_start_only"] = ("Start of a part marked at {0}.", "Početak dela označen na {0}."),
             ["st_voices_ok"] = ("The voices are ready. All {0} descriptions fit their moment; {1} are spoken a little faster.", "Glasovi su spremni. Svih {0} opisa staju u svoj trenutak; {1} se izgovaraju malo brže."),
             ["st_voices_problems"] = ("The voices are ready: {0} descriptions, {1} a little faster, {2} need attention. F4 goes to the next one, Ctrl+I shows the report.", "Glasovi su spremni: {0} opisa, {1} malo brže, {2} treba proveriti. F4 ide na sledeći, Ctrl+I prikazuje izveštaj."),
             ["st_preparing_one"] = ("Preparing the voice…", "Pripremam glas…"),
@@ -262,6 +274,8 @@ namespace UltraAudioDescriptionMaker.Core
             ["err_prepare_failed"] = ("FFmpeg could not prepare the video for Gemini.", "FFmpeg nije mogao da pripremi video za Gemini."),
             ["err_nothing_spoken"] = ("No description could be spoken. Check the internet connection or choose another voice.", "Nijedan opis nije mogao da se izgovori. Proveri internet ili izaberi drugi glas."),
             ["err_mix_failed"] = ("FFmpeg could not mix the description into the sound. Details are in the log.", "FFmpeg nije mogao da umiksa opis u zvuk. Detalji su u dnevniku grešaka."),
+            ["err_part_too_short"] = ("The marked part is too short to export.", "Označeni deo je prekratak za izvoz."),
+            ["err_part_no_voice"] = ("There is no description in the marked part.", "U označenom delu nema nijednog opisa."),
             ["err_voice_track_failed"] = ("FFmpeg could not build the description track. Details are in the log.", "FFmpeg nije mogao da napravi zvučni zapis opisa. Detalji su u dnevniku grešaka."),
 
             // ── file dialogs ──
@@ -296,6 +310,15 @@ namespace UltraAudioDescriptionMaker.Core
             ["ex_vtt_help"] = ("For web players that read text descriptions with the screen reader.", "Za veb plejere koji tekstualne opise čitaju čitačem ekrana."),
             ["ex_srt"] = ("Script with times (SRT)", "Skripta sa vremenima (SRT)"),
             ["ex_lbl_format"] = ("Sound _format", "_Format zvuka"),
+            ["ex_part"] = ("Only the marked part of the video", "Samo označeni deo videa"),
+            ["ex_part_help"] = ("Mark the part with Ctrl+M while listening (start, then end), or type the times below.", "Deo označi sa Ctrl+M dok slušaš (početak, pa kraj), ili upiši vremena ispod."),
+            ["ex_lbl_from"] = ("_Start of the part", "_Početak dela"),
+            ["ex_lbl_to"] = ("_End of the part", "_Kraj dela"),
+            ["ex_help_time"] = ("Minutes and seconds, for example 2:30", "Minuti i sekunde, na primer 2:30"),
+            ["ex_err_from"] = ("Type the start of the part, for example 2:30.", "Upiši početak dela, na primer 2:30."),
+            ["ex_err_to"] = ("Type the end of the part, for example 3:30.", "Upiši kraj dela, na primer 3:30."),
+            ["ex_err_order"] = ("The end must come at least half a second after the start.", "Kraj mora biti bar pola sekunde posle početka."),
+            ["ex_err_from_end"] = ("The start is after the end of the video.", "Početak je posle kraja videa."),
             ["ex_warn_problems"] = ("{0} descriptions still need attention (Ctrl+I in the main window). They are exported as they are.", "Opisa koje treba proveriti: {0} (Ctrl+I u glavnom prozoru). Izvoze se takvi kakvi su."),
             ["ex_ok"] = ("Export", "Izvezi"),
             ["ex_err_folder"] = ("Choose a folder.", "Izaberi folder."),
@@ -324,6 +347,11 @@ namespace UltraAudioDescriptionMaker.Core
             ["gen_ok"] = ("Write", "Napiši"),
 
             ["gen_lbl_quality"] = ("_Speed and precision", "_Brzina i preciznost"),
+            ["gen_lbl_foreign"] = ("_Foreign-language dialogue", "_Strani jezik u dijalogu"),
+            ["gen_help_foreign"] = ("The AI writes a spoken translation (a line starting with TR:) when someone speaks a language the viewer may not understand. It is read by the second narrator when one is chosen in Settings.", "AI piše izgovoreni prevod (red koji počinje sa TR:) kad neko govori jezikom koji gledalac možda ne razume. Čita ga drugi narator, ako je izabran u Podešavanjima."),
+            ["gen_foreign_other"] = ("Translate only parts in another language than the rest of the video", "Prevedi samo delove na drugom jeziku od ostatka videa"),
+            ["gen_foreign_all"] = ("Translate all dialogue not in the language of the descriptions", "Prevedi sav dijalog koji nije na jeziku opisa"),
+            ["gen_foreign_off"] = ("Do not translate", "Ne prevodi"),
             ["gen_help_quality"] = ("How closely Gemini looks at the picture. Balanced is fast and accurate enough for most videos; the times are also sharpened on the shot changes.", "Koliko pažljivo Gemini gleda sliku. Uravnoteženo je brzo i dovoljno precizno za većinu videa; vremena se dodatno izoštravaju na promenama kadra."),
             ["gen_q_fast"] = ("Fast — one picture a second", "Brzo — jedna slika u sekundi"),
             ["gen_q_balanced"] = ("Balanced — two pictures a second (recommended)", "Uravnoteženo — dve slike u sekundi (preporučeno)"),
@@ -359,6 +387,16 @@ namespace UltraAudioDescriptionMaker.Core
             ["set_help_lang"] = ("Applies to this project and to new ones.", "Važi za ovaj projekat i za nove."),
             ["set_lbl_voice"] = ("_Voice", "_Glas"),
             ["set_test_voice"] = ("Test the voice", "Probaj glas"),
+            ["set_lbl_voice2"] = ("Second _narrator", "_Drugi narator"),
+            ["set_help_voice2"] = ("Reads the translations of foreign-language dialogue, and the text from the screen if you choose so below. Like on Netflix, where some films have two voices.", "Čita prevode dijaloga na stranom jeziku, i tekst sa ekrana ako tako izabereš ispod. Kao na Netflixu, gde neki filmovi imaju dva glasa."),
+            ["set_voice2_none"] = ("None (one narrator)", "Bez drugog (jedan narator)"),
+            ["set_test_voice2"] = ("Test the second narrator", "Probaj drugog naratora"),
+            ["set_lbl_screen"] = ("Text read from the _screen", "_Tekst sa ekrana"),
+            ["set_help_screen"] = ("The text in quotation marks, such as a title or a sign, can be set apart from the description so the listener knows it is written on the screen.", "Tekst pod navodnicima, na primer naslov ili natpis, može da se odvoji od opisa, da slušalac zna da je napisan na ekranu."),
+            ["set_screen_same"] = ("Read like the rest", "Čitaj kao ostatak opisa"),
+            ["set_screen_pause"] = ("A short pause before and after it", "Kratka pauza pre i posle njega"),
+            ["set_screen_slower"] = ("A little slower", "Malo sporije"),
+            ["set_screen_voice2"] = ("Read by the second narrator", "Čita ga drugi narator"),
             ["set_testing_voice"] = ("Testing the voice…", "Probam glas…"),
             ["set_lbl_rate"] = ("Voice _speed", "_Brzina glasa"),
             ["set_rate_normal"] = ("Natural", "Prirodna"),
@@ -463,6 +501,7 @@ Delete  delete the description
 Ctrl+Left / Ctrl+Right  a tenth of a second earlier / later
 Ctrl+Shift+Left / Ctrl+Shift+Right  one second earlier / later
 Ctrl+T  set the time to the playback position
+A description that starts with TR: is a spoken translation of foreign-language dialogue
 
 PLAYBACK
 F6  play / pause with descriptions
@@ -471,6 +510,8 @@ Ctrl+Shift+X  stop long work (AI, voices, export, download), after a question
 Alt+Left / Alt+Right  5 seconds back / forward
 Ctrl+G  go to a time
 F9  say the position, and how far the next description is; during long work: how far the work is
+Ctrl+M  mark the start, then the end of a part (Ctrl+E can export only that part)
+Ctrl+Shift+M  clear the marked part
 
 FILES AND EDITING
 Ctrl+S  save the project, Ctrl+Shift+S  save as
@@ -504,6 +545,7 @@ Delete  obriši opis
 Ctrl+Levo / Ctrl+Desno  desetinku ranije / kasnije
 Ctrl+Shift+Levo / Ctrl+Shift+Desno  sekundu ranije / kasnije
 Ctrl+T  postavi vreme na mesto reprodukcije
+Opis koji počinje sa TR: je izgovoreni prevod dijaloga na stranom jeziku
 
 REPRODUKCIJA
 F6  pusti / pauziraj sa opisima
@@ -512,6 +554,8 @@ Ctrl+Shift+X  prekini dugi posao (AI, glasovi, izvoz, preuzimanje), uz pitanje
 Alt+Levo / Alt+Desno  5 sekundi nazad / napred
 Ctrl+G  idi na vreme
 F9  izgovori poziciju i koliko je do sledećeg opisa; tokom dugog posla: dokle je posao stigao
+Ctrl+M  označi početak, pa kraj dela (Ctrl+E može da izveze samo taj deo)
+Ctrl+Shift+M  ukloni oznake dela
 
 DATOTEKE I UREĐIVANJE
 Ctrl+S  sačuvaj projekat, Ctrl+Shift+S  sačuvaj kao

@@ -157,6 +157,104 @@ namespace UltraAudioDescriptionMaker.Speech
             }
         }
 
+        // ── one description line: translations and text read from the screen ──────────────
+
+        /// <summary>
+        /// The spoken file for one description line. A translation line ("TR: …") is spoken by the
+        /// second voice (or the main one when there is no second voice). Text read from the screen —
+        /// the part in quotation marks — is set apart as <paramref name="screenText"/> says:
+        /// "Same" (not at all), "Pause" (a short pause before and after it), "Slower" (a little
+        /// slower) or "Voice2" (the second voice reads it). The pieces are joined into one file,
+        /// kept in the voice cache like every other voice.
+        /// </summary>
+        public static async Task<string> SpeakLineAsync(string text, string voice, string voice2, string screenText, string lang,
+                                                        int ratePercent, CancellationToken ct)
+        {
+            bool translation = AdLine.IsTranslationText(text);
+            string spoken = AdLine.StripMark(text).Trim();
+            if (spoken.Length == 0) return null;
+            bool hasSecond = !string.IsNullOrEmpty(voice2) && voice2 != voice;
+            if (translation) return await SpeakAsync(spoken, hasSecond ? voice2 : voice, lang, ratePercent, ct);
+
+            string mode = screenText ?? "Same";
+            if (mode == "Voice2" && !hasSecond) mode = "Pause";   // no second voice chosen: a pause still sets the text apart
+            var pieces = SplitQuotes(spoken);
+            if (mode == "Same" || !pieces.Any(p => p.Quote)) return await SpeakAsync(spoken, voice, lang, ratePercent, ct);
+
+            double pause = mode == "Pause" ? 0.35 : 0.12;
+            string key = Hash($"line|{voice}|{voice2}|{mode}|{lang}|{ratePercent}|{spoken}");
+            string path = Path.Combine(AppPaths.VoiceCacheDir, key + ".mp3");
+            if (File.Exists(path) && new FileInfo(path).Length > 200) return path;
+
+            var files = new List<(string Path, bool Quote)>();
+            foreach (var (piece, quote) in pieces)
+            {
+                string v = quote && mode == "Voice2" ? voice2 : voice;
+                int rate = quote && mode == "Slower" ? Math.Max(-50, ratePercent - 12) : ratePercent;
+                string f = await SpeakAsync(piece, v, lang, rate, ct);
+                if (f != null) files.Add((f, quote));
+            }
+            if (files.Count == 0) return null;
+            if (files.Count == 1) return files[0].Path;
+
+            // the pieces one after another, with a short silence where the screen text begins and ends
+            var args = new StringBuilder("-nostdin -y -hide_banner ");
+            foreach (var f in files) args.Append($"-i \"{f.Path}\" ");
+            var g = new StringBuilder();
+            var order = new StringBuilder();
+            int n = 0;
+            for (int i = 0; i < files.Count; i++)
+            {
+                if (i > 0 && (files[i].Quote || files[i - 1].Quote))
+                {
+                    g.Append($"anullsrc=r=48000:cl=mono,atrim=duration={Ffmpeg.N(pause)}[s{i}];");
+                    order.Append($"[s{i}]");
+                    n++;
+                }
+                g.Append($"[{i}:a]aformat=sample_rates=48000:channel_layouts=mono[a{i}];");
+                order.Append($"[a{i}]");
+                n++;
+            }
+            g.Append(order).Append($"concat=n={n}:v=0:a=1[out]");
+            string tmp = path + ".part.mp3";
+            args.Append($"-filter_complex \"{g}\" -map \"[out]\" -c:a libmp3lame -q:a 3 \"{tmp}\"");
+            if (!await Ffmpeg.RunAsync(args.ToString(), ct) || !File.Exists(tmp))
+            {
+                // joining failed: the whole line in one voice is still better than nothing
+                AppLog.Warn("Joining the pieces of a description failed; speaking it in one piece.");
+                return await SpeakAsync(spoken, voice, lang, ratePercent, ct);
+            }
+            if (File.Exists(path)) File.Delete(path);
+            File.Move(tmp, path);
+            return path;
+        }
+
+        private static readonly System.Text.RegularExpressions.Regex QuoteRx =
+            new(@"""([^""]+)""|“([^”“]+)[”“]|„([^“”]+)[“”]", System.Text.RegularExpressions.RegexOptions.Compiled);
+
+        /// <summary>The text cut into pieces: outside quotation marks, and inside them (text read from the screen).</summary>
+        public static List<(string Text, bool Quote)> SplitQuotes(string text)
+        {
+            var list = new List<(string, bool)>();
+            int at = 0;
+            foreach (System.Text.RegularExpressions.Match m in QuoteRx.Matches(text ?? ""))
+            {
+                Add(text.Substring(at, m.Index - at), false);
+                string inner = m.Groups[1].Success ? m.Groups[1].Value : m.Groups[2].Success ? m.Groups[2].Value : m.Groups[3].Value;
+                Add(inner, true);
+                at = m.Index + m.Length;
+            }
+            Add((text ?? "").Substring(Math.Min(at, (text ?? "").Length)), false);
+            return list;
+
+            void Add(string piece, bool quote)
+            {
+                piece = piece.Trim().Trim(',', ':', ';').Trim();
+                // a piece with nothing to say (only a full stop after the quote) is left out
+                if (piece.Any(char.IsLetterOrDigit)) list.Add((piece, quote));
+            }
+        }
+
         /// <summary>A Windows (SAPI) voice speaking into a WAV file. Runs on a worker thread.</summary>
         private static void SpeakWindows(string text, string voiceName, string wavPath)
         {

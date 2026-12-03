@@ -58,6 +58,25 @@ namespace UltraAudioDescriptionMaker.Core
         }
 
         public bool HasProblem => Status is FitStatus.OverDialogue or FitStatus.IntoDialogue or FitStatus.IntoNext or FitStatus.Late;
+
+        /// <summary>
+        /// The mark at the start of a translation line ("TR: Where are you going?"): the spoken
+        /// translation of dialogue in another language. It is part of the text, so it survives
+        /// editing as text, undo and import, and the describer can type it by hand.
+        /// </summary>
+        public const string TranslationMark = "TR: ";
+
+        /// <summary>True for the spoken translation of foreign-language dialogue (heard over it, with the second voice when there is one).</summary>
+        [JsonIgnore] public bool IsTranslation => IsTranslationText(Text);
+
+        /// <summary>What is actually spoken: the text without the "TR:" mark.</summary>
+        [JsonIgnore] public string SpokenText => StripMark(Text);
+
+        public static bool IsTranslationText(string text) =>
+            text != null && System.Text.RegularExpressions.Regex.IsMatch(text, @"^\s*TR\s*:", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+
+        public static string StripMark(string text) =>
+            IsTranslationText(text) ? System.Text.RegularExpressions.Regex.Replace(text, @"^\s*TR\s*:\s*", "", System.Text.RegularExpressions.RegexOptions.IgnoreCase) : (text ?? "");
     }
 
     /// <summary>A stretch of time (dialogue or singing).</summary>
@@ -80,6 +99,19 @@ namespace UltraAudioDescriptionMaker.Core
         public double Duration;
         public string Language = "sr";
         public string Voice;
+        /// <summary>
+        /// The second narrator (null = none): reads the translations of foreign-language dialogue and,
+        /// when <see cref="ScreenText"/> is "Voice2", the text read from the screen.
+        /// </summary>
+        public string Voice2;
+        /// <summary>
+        /// How text read from the screen (the part in quotation marks) is set apart from the description:
+        /// "Same" (not at all), "Pause" (a short pause before and after it), "Slower" (a little slower)
+        /// or "Voice2" (the second narrator reads it).
+        /// </summary>
+        public string ScreenText = "Same";
+        /// <summary>The part of the video marked with Ctrl+M (seconds), for exporting only that part; null = not marked.</summary>
+        public double? MarkFrom, MarkTo;
         public List<AdLine> Lines = new();
         /// <summary>Where someone speaks or sings (from the AI); descriptions should end before these.</summary>
         public List<Span> Speech = new();

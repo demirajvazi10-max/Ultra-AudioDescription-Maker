@@ -21,7 +21,7 @@ namespace UltraAudioDescriptionMaker.UI
     {
         private static string L(string k) => Strings.L(k);
 
-        private readonly ComboBox _source, _density, _language, _existing, _quality;
+        private readonly ComboBox _source, _density, _language, _existing, _quality, _foreign;
         private readonly CheckBox _snap, _prepare;
         private readonly PasswordBox _key;
         private readonly TextBlock _keyState;
@@ -60,6 +60,12 @@ namespace UltraAudioDescriptionMaker.UI
             _language = Ui.Combo(Languages.Codes.Select(c => (Languages.Native(c), (object)c)), projectLanguage ?? s.DescLanguage);
             Body.Children.Add(Ui.Labelled(L("gen_lbl_language"), _language));
 
+            _foreign = Ui.Combo(new (string, object)[]
+            {
+                (L("gen_foreign_other"), "Other"), (L("gen_foreign_all"), "All"), (L("gen_foreign_off"), "Off")
+            }, s.ForeignDialogue ?? "Other");
+            Body.Children.Add(Ui.Labelled(L("gen_lbl_foreign"), _foreign, L("gen_help_foreign")));
+
             _snap = Ui.Check(L("gen_snap"), s.SnapToCuts);
             AutomationProperties.SetHelpText(_snap, L("gen_snap_help"));
             Body.Children.Add(_snap);
@@ -82,6 +88,7 @@ namespace UltraAudioDescriptionMaker.UI
                 keyPanel.Visibility = gemini && !GeminiClient.HasKey ? Visibility.Visible : Visibility.Collapsed;
                 _density.IsEnabled = gemini;
                 _quality.IsEnabled = gemini;
+                _foreign.IsEnabled = gemini;
                 _snap.IsEnabled = gemini;
             }
             _source.SelectionChanged += (o, e) => Sync();
@@ -114,6 +121,7 @@ namespace UltraAudioDescriptionMaker.UI
             if (s.AiSource == "gemini" && !GeminiClient.HasKey) { Say(L("gen_need_key")); _key.Focus(); return false; }
             s.Density = (string)Ui.Tag(_density);
             s.GeminiQuality = (string)Ui.Tag(_quality) ?? "Balanced";
+            s.ForeignDialogue = (string)Ui.Tag(_foreign) ?? "Other";
             s.SnapToCuts = _snap.IsChecked == true;
             s.DescLanguage = Language;
             s.Save();
@@ -129,14 +137,17 @@ namespace UltraAudioDescriptionMaker.UI
         private static ExportOptions _last;
 
         private readonly TextBox _folder, _name;
-        private readonly CheckBox _mixed, _twoTracks, _audioMix, _voiceOnly, _txt, _vtt, _srt;
+        private readonly CheckBox _mixed, _twoTracks, _audioMix, _voiceOnly, _txt, _vtt, _srt, _part;
         private readonly ComboBox _format;
+        private readonly TextBox _from, _to;
+        private readonly AdProject _project;
 
         public ExportOptions Options { get; private set; }
 
         public ExportWindow(Window owner, AdProject p) : base(owner, L("ex_title"))
         {
             var last = _last ?? new ExportOptions();
+            _project = p;
             _folder = new TextBox { Text = Path.GetDirectoryName(p.VideoPath) ?? "" };
             var folderPanel = Ui.Labelled(L("ex_lbl_folder"), _folder);
             folderPanel.Children.Add(Ui.Btn(L("btn_browse"), (o, e) =>
@@ -169,6 +180,22 @@ namespace UltraAudioDescriptionMaker.UI
             _format = Ui.Combo(new (string, object)[] { ("MP3", "mp3"), ("WAV", "wav") }, last.AudioFormat);
             Body.Children.Add(Ui.Labelled(L("ex_lbl_format"), _format));
 
+            // only a part: from the Ctrl+M marks, or typed in (mm:ss)
+            bool marked = p.MarkFrom != null && p.MarkTo != null;
+            _part = Ui.Check(L("ex_part"), marked);
+            AutomationProperties.SetHelpText(_part, L("ex_part_help"));
+            Body.Children.Add(_part);
+            _from = new TextBox { Text = marked ? TimeText.Format(p.MarkFrom.Value) : "", MinWidth = 120, HorizontalAlignment = HorizontalAlignment.Left };
+            _to = new TextBox { Text = marked ? TimeText.Format(p.MarkTo.Value) : "", MinWidth = 120, HorizontalAlignment = HorizontalAlignment.Left };
+            var fromPanel = Ui.Labelled(L("ex_lbl_from"), _from, L("ex_help_time"));
+            var toPanel = Ui.Labelled(L("ex_lbl_to"), _to, L("ex_help_time"));
+            Body.Children.Add(fromPanel);
+            Body.Children.Add(toPanel);
+            void SyncPart() => _from.IsEnabled = _to.IsEnabled = _part.IsChecked == true;
+            _part.Checked += (o, e) => SyncPart();
+            _part.Unchecked += (o, e) => SyncPart();
+            SyncPart();
+
             int problems = p.Lines.Count(l => l.HasProblem);
             if (problems > 0)
             {
@@ -194,6 +221,17 @@ namespace UltraAudioDescriptionMaker.UI
                 ScriptTxt = _txt.IsChecked == true, ScriptVtt = _vtt.IsChecked == true, ScriptSrt = _srt.IsChecked == true,
                 AudioFormat = (string)Ui.Tag(_format) ?? "mp3"
             };
+            if (_part.IsChecked == true)
+            {
+                double? a = TimeText.Parse(_from.Text), b = TimeText.Parse(_to.Text);
+                if (a == null) { Say(L("ex_err_from")); _from.Focus(); return false; }
+                if (b == null) { Say(L("ex_err_to")); _to.Focus(); return false; }
+                if (b.Value - a.Value < 0.5) { Say(L("ex_err_order")); _to.Focus(); return false; }
+                if (_project.Duration > 0 && a.Value >= _project.Duration) { Say(L("ex_err_from_end")); _from.Focus(); return false; }
+                o.From = a; o.To = Math.Min(b.Value, _project.Duration > 0 ? _project.Duration : b.Value);
+                // typed times become the marks, so F9 and the next export know them
+                _project.MarkFrom = o.From; _project.MarkTo = o.To;
+            }
             if (!(o.VideoMixed || o.VideoExtraTrack || o.AudioMix || o.AudioVoiceOnly || o.ScriptTxt || o.ScriptVtt || o.ScriptSrt))
             {
                 Say(L("ex_err_nothing"));
@@ -202,7 +240,13 @@ namespace UltraAudioDescriptionMaker.UI
             }
             try { Directory.CreateDirectory(folder); }
             catch (Exception ex) { Say(Strings.LF("err_failed", ex.Message)); _folder.Focus(); return false; }
-            Options = _last = o;
+            Options = o;
+            _last = new ExportOptions
+            {
+                // the next export remembers what was chosen, but never a part of another video
+                VideoMixed = o.VideoMixed, VideoExtraTrack = o.VideoExtraTrack, AudioMix = o.AudioMix, AudioVoiceOnly = o.AudioVoiceOnly,
+                ScriptTxt = o.ScriptTxt, ScriptVtt = o.ScriptVtt, ScriptSrt = o.ScriptSrt, AudioFormat = o.AudioFormat
+            };
             return true;
         }
     }
@@ -297,7 +341,7 @@ namespace UltraAudioDescriptionMaker.UI
         private static string LF(string k, params object[] a) => Strings.LF(k, a);
 
         private readonly AdProject _project;
-        private readonly ComboBox _ui, _theme, _lang, _voice, _rate, _maxUp, _duck, _previewDuck;
+        private readonly ComboBox _ui, _theme, _lang, _voice, _voice2, _screenText, _rate, _maxUp, _duck, _previewDuck;
         private readonly CheckBox _snap, _showVideo, _listTiming, _sounds;
         private readonly TextBox _ffmpeg, _downloads;
         private readonly TextBlock _ffmpegState, _gemState, _gcState;
@@ -335,7 +379,19 @@ namespace UltraAudioDescriptionMaker.UI
             var voicePanel = Ui.Labelled(L("set_lbl_voice"), _voice);
             voicePanel.Children.Add(Ui.Btn(L("set_test_voice"), async (o, e) => await TestVoiceAsync()));
             Body.Children.Add(voicePanel);
-            _lang.SelectionChanged += (o, e) => FillVoices((string)Ui.Tag(_lang), null);
+
+            // the second narrator: translations of foreign dialogue, and (if chosen) text read from the screen
+            _voice2 = new ComboBox { MinWidth = 320, HorizontalAlignment = HorizontalAlignment.Left };
+            FillVoices2(lang, project != null ? project.Voice2 : s.Voice2);
+            var voice2Panel = Ui.Labelled(L("set_lbl_voice2"), _voice2, L("set_help_voice2"));
+            voice2Panel.Children.Add(Ui.Btn(L("set_test_voice2"), async (o, e) => await TestVoiceAsync(_voice2)));
+            Body.Children.Add(voice2Panel);
+            _screenText = Ui.Combo(new (string, object)[]
+            {
+                (L("set_screen_same"), "Same"), (L("set_screen_pause"), "Pause"), (L("set_screen_slower"), "Slower"), (L("set_screen_voice2"), "Voice2")
+            }, (project != null ? project.ScreenText : s.ScreenText) ?? "Same");
+            Body.Children.Add(Ui.Labelled(L("set_lbl_screen"), _screenText, L("set_help_screen")));
+            _lang.SelectionChanged += (o, e) => { FillVoices((string)Ui.Tag(_lang), null); FillVoices2((string)Ui.Tag(_lang), null); };
 
             _rate = Ui.Combo(new[] { -20, -10, 0, 10, 20, 30 }.Select(r => (r == 0 ? L("set_rate_normal") : (r > 0 ? "+" : "") + r + " %", (object)r)), s.VoiceRate);
             Body.Children.Add(Ui.Labelled(L("set_lbl_rate"), _rate));
@@ -453,9 +509,25 @@ namespace UltraAudioDescriptionMaker.UI
             _voice.SelectedIndex = _voice.Items.Count > 0 ? pick : -1;
         }
 
-        private async Task TestVoiceAsync()
+        /// <summary>The second-voice list: "none" first, then the same voices as the main list.</summary>
+        private void FillVoices2(string lang, string selected)
         {
-            string tag = (string)Ui.Tag(_voice);
+            _voice2.Items.Clear();
+            _voice2.Items.Add(new ComboBoxItem { Content = L("set_voice2_none"), Tag = "" });
+            int pick = 0, i = 1;
+            foreach (var v in VoiceEngine.Voices(lang))
+            {
+                _voice2.Items.Add(new ComboBoxItem { Content = v.Display, Tag = v.Tag });
+                if (v.Tag == selected) pick = i;
+                i++;
+            }
+            _voice2.SelectedIndex = pick;
+        }
+
+        private async Task TestVoiceAsync(ComboBox which = null)
+        {
+            string tag = (string)Ui.Tag(which ?? _voice);
+            if (string.IsNullOrEmpty(tag)) { Say(L("set_voice2_none")); return; }
             string lang = (string)Ui.Tag(_lang);
             int rate = (int)Ui.Tag(_rate);
             Say(L("set_testing_voice"));
@@ -521,9 +593,15 @@ namespace UltraAudioDescriptionMaker.UI
             string voice = (string)Ui.Tag(_voice);
             int rate = (int)Ui.Tag(_rate);
             double maxUp = (double)Ui.Tag(_maxUp);
-            if (_project != null && (lang != _project.Language || voice != _project.Voice || rate != s.VoiceRate || Math.Abs(maxUp - s.MaxSpeedUp) > 0.001))
+            string voice2 = (string)Ui.Tag(_voice2);
+            if (string.IsNullOrEmpty(voice2) || voice2 == voice) voice2 = null;
+            string screen = (string)Ui.Tag(_screenText) ?? "Same";
+            if (_project != null && (lang != _project.Language || voice != _project.Voice || voice2 != _project.Voice2 || screen != _project.ScreenText ||
+                                     rate != s.VoiceRate || Math.Abs(maxUp - s.MaxSpeedUp) > 0.001))
                 ProjectChanged = true;
-            if (_project != null) { _project.Language = lang; _project.Voice = voice; }
+            if (_project != null) { _project.Language = lang; _project.Voice = voice; _project.Voice2 = voice2; _project.ScreenText = screen; }
+            s.Voice2 = voice2;
+            s.ScreenText = screen;
             s.UiLanguage = (string)Ui.Tag(_ui);
             s.Theme = (string)Ui.Tag(_theme);
             s.ShowVideo = _showVideo.IsChecked == true;

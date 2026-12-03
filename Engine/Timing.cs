@@ -38,6 +38,12 @@ namespace UltraAudioDescriptionMaker
         {
             var lines = p.Lines;
             double nextLine = index + 1 < lines.Count ? lines[index + 1].Time : (p.Duration > 0 ? p.Duration : start + 30);
+            if (lines[index].IsTranslation)
+            {
+                // a translation is heard over the dialogue it translates: only the next line limits it
+                double end = p.Duration > 0 ? Math.Min(nextLine, p.Duration) : nextLine;
+                return (end - start - Gap, false, false);
+            }
             bool inSpeech = p.SpeechAt(start + 0.05) != null;
             double limit = nextLine;
             bool isSpeech = false;
@@ -66,7 +72,7 @@ namespace UltraAudioDescriptionMaker
                     Classify(p, i, l, l.Duration, ref prevEnd, l.RatePercent > AppSettings.Current.VoiceRate);
                     continue;
                 }
-                double d = EstimateSeconds(l.Text, p.Language) / (1 + AppSettings.Current.VoiceRate / 100.0);
+                double d = EstimateSeconds(l.SpokenText, p.Language) / (1 + AppSettings.Current.VoiceRate / 100.0);
                 var (window, _, _) = FreeTime(p, i, l.Time);
                 bool faster = false;
                 if (d > window && window > 0.3)
@@ -117,7 +123,7 @@ namespace UltraAudioDescriptionMaker
                 var l = p.Lines[i];
                 if (set != null && !set.Contains(l))
                 {
-                    double d0 = l.Duration > 0 ? l.Duration : EstimateSeconds(l.Text, p.Language);
+                    double d0 = l.Duration > 0 ? l.Duration : EstimateSeconds(l.SpokenText, p.Language);
                     Classify(p, i, l, d0, ref prevEnd, l.RatePercent > baseRate);
                     continue;
                 }
@@ -132,11 +138,11 @@ namespace UltraAudioDescriptionMaker
             var l = p.Lines[i];
             double start = Math.Max(l.Time, prevEnd + Gap);
             var (window, _, _) = FreeTime(p, i, start);
-            string key = $"{voice}|{p.Language}|{l.Text}|{Math.Round(window, 1)}|{baseRate}|{maxUp}";
+            string key = $"{voice}|{p.Voice2}|{p.ScreenText}|{p.Language}|{l.Text}|{Math.Round(window, 1)}|{baseRate}|{maxUp}";
             if (l.AudioKey == key && l.AudioPath != null && System.IO.File.Exists(l.AudioPath)) return;
 
             int rate = baseRate;
-            string path = await VoiceEngine.SpeakAsync(l.Text, voice, p.Language, rate, ct);
+            string path = await VoiceEngine.SpeakLineAsync(l.Text, voice, p.Voice2, p.ScreenText, p.Language, rate, ct);
             double d = path == null ? 0 : await VoiceEngine.LengthAsync(path, ct);
             if (path != null && d > window && window > 0.3 && maxUp > 1.0)
             {
@@ -145,7 +151,7 @@ namespace UltraAudioDescriptionMaker
                 int faster = (int)Math.Ceiling(((1 + baseRate / 100.0) * factor - 1) * 100);
                 if (faster > rate)
                 {
-                    string p2 = await VoiceEngine.SpeakAsync(l.Text, voice, p.Language, faster, ct);
+                    string p2 = await VoiceEngine.SpeakLineAsync(l.Text, voice, p.Voice2, p.ScreenText, p.Language, faster, ct);
                     if (p2 != null)
                     {
                         path = p2;

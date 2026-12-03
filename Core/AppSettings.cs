@@ -20,6 +20,12 @@ namespace UltraAudioDescriptionMaker.Core
         public string DescLanguage;
         /// <summary>Voice tag: "ms:…", "gc:…", "google" or "win:…".</summary>
         public string Voice;
+        /// <summary>The second narrator for new projects (null = none). See <see cref="AdProject.Voice2"/>.</summary>
+        public string Voice2;
+        /// <summary>Same, Pause, Slower or Voice2 — how text read from the screen is set apart. See <see cref="AdProject.ScreenText"/>.</summary>
+        public string ScreenText = "Same";
+        /// <summary>Off, Other or All — which foreign-language dialogue the AI translates ("TR:" lines).</summary>
+        public string ForeignDialogue = "Other";
         /// <summary>Basic voice speed in percent (−30 … +50). 0 = natural.</summary>
         public int VoiceRate = 0;
         /// <summary>How much faster a description may be spoken to fit before the next speech (1.0 = never).</summary>

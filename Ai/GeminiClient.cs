@@ -411,9 +411,15 @@ namespace UltraAudioDescriptionMaker.Ai
                     AppLog.Warn($"Gemini {model} became busy before it wrote anything.");
                     if (!await fb.NextAsync(busy.Status, ct)) throw new InvalidOperationException("Gemini: every model is overloaded; please try again in a few minutes.");
                 }
-                catch (OperationCanceledException) when (!ct.IsCancellationRequested && quietRetries < 1)
+                catch (OperationCanceledException) when (!ct.IsCancellationRequested)
                 {
                     // 5 minutes without a single byte: the connection is stuck, ask once more
+                    if (quietRetries >= 1)
+                    {
+                        // quiet twice: give up with a real error (not a "stopped by the user")
+                        AppLog.Warn("Gemini went quiet for 5 minutes again; giving up on this request.");
+                        throw new TimeoutException("Gemini stopped answering.");
+                    }
                     quietRetries++;
                     AppLog.Warn("Gemini went quiet for 5 minutes; sending the request again.");
                     onState?.Invoke("retry");

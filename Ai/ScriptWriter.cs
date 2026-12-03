@@ -20,6 +20,10 @@ namespace UltraAudioDescriptionMaker.Ai
         public List<AdLine> Lines = new();
         public List<Span> Speech = new();
         public List<double> Cuts = new();
+        /// <summary>Things the describer should know about this result (text keys: "gaps_failed", "sparse").</summary>
+        public List<string> Warnings = new();
+        /// <summary>For "sparse": how many long stretches of picture have no description.</summary>
+        public int EmptyStretches;
     }
 
     /// <summary>
@@ -78,7 +82,7 @@ namespace UltraAudioDescriptionMaker.Ai
                     result = new ScriptResult();
                     direct = false;
                 }
-                if (direct && result.Lines.Count > 0) return Finish(result, total);
+                if (direct && result.Lines.Count > 0) return Finish(result, total, density);
             }
 
             result = new ScriptResult();
@@ -133,7 +137,7 @@ namespace UltraAudioDescriptionMaker.Ai
                 if (fileName != null) await GeminiClient.DeleteFileAsync(fileName);
             }
             await CutsAsync(video, total, snap, wp, cutsStep, steps, result, ct);
-            return Finish(result, total);
+            return Finish(result, total, density);
         }
 
         /// <summary>Gemini describes the video in 5-minute parts, each part told what was described before.</summary>
@@ -180,18 +184,43 @@ namespace UltraAudioDescriptionMaker.Ai
                 if (gaps.Count > 0)
                 {
                     wp.SetDetail(Strings.LF("wp_gaps", gaps.Count, i + 1, parts));
+                    // filling the gaps never waits forever: the answer streams (so a silent connection is
+                    // noticed), and the whole request has a time limit of its own
+                    using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                    limit.CancelAfter(TimeSpan.FromMinutes(GapFillMinutes));
                     try
                     {
-                        string fill = await GeminiClient.AskVideoAsync(uri, from, to, low, GapPrompt(lang, from, to, lines, gaps, density), ct, fps, inline);
+                        string fill = await GeminiClient.AskVideoStreamAsync(uri, from, to, low, GapPrompt(lang, from, to, lines, gaps, density),
+                            null,
+                            state =>
+                            {
+                                var st = state.Split('|');
+                                wp.SetDetail(st[0] switch
+                                {
+                                    "busy" => Strings.LF("wp_gemini_busy", st[1]),
+                                    "model" => Strings.LF("wp_gemini_model", st[1]),
+                                    _ => Strings.L("wp_gemini_retry")
+                                });
+                            }, limit.Token, fps, inline);
                         var (more, _) = Parse(fill, from, to, lang);
+                        int added = 0;
                         foreach (var l in more)
-                            if (gaps.Any(g => l.Time >= g.From - 0.5 && l.Time <= g.To + 0.5)) lines.Add(l);
+                            if (gaps.Any(g => l.Time >= g.From - 0.5 && l.Time <= g.To + 0.5)) { lines.Add(l); added++; }
+                        AppLog.Info($"Filling {gaps.Count} gap(s) in part {i + 1}: Gemini wrote {more.Count} line(s), {added} used.");
+                    }
+                    catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+                    {
+                        // our own time limit, not the Stop button: keep what was written, and say so at the end
+                        AppLog.Warn($"Filling the gaps took longer than {GapFillMinutes} minutes; skipped.");
+                        wp.SetDetail(Strings.L("wp_gaps_skipped"));
+                        if (!result.Warnings.Contains("gaps_failed")) result.Warnings.Add("gaps_failed");
                     }
                     catch (Exception ex) when (ex is not OperationCanceledException)
                     {
-                        // filling the gaps is extra: when Google is too busy for it, keep what was written
+                        // filling the gaps is extra: when Google is too busy for it, keep what was written — and say so at the end
                         AppLog.Warn("Filling the gaps was skipped: " + ex.Message);
                         wp.SetDetail(Strings.L("wp_gaps_skipped"));
+                        if (!result.Warnings.Contains("gaps_failed")) result.Warnings.Add("gaps_failed");
                     }
                 }
                 foreach (var l in lines.OrderBy(l => l.Time))
@@ -211,12 +240,32 @@ namespace UltraAudioDescriptionMaker.Ai
             wp.SetDetail(Strings.LF("wp_cuts_done", result.Cuts.Count, moved));
         }
 
-        private static ScriptResult Finish(ScriptResult result, double total)
+        private static ScriptResult Finish(ScriptResult result, double total, Density density)
         {
             result.Lines.RemoveAll(l => l.Time >= total - 0.3);
             foreach (var l in result.Lines) l.PlacedAt = l.Time;
+
+            // a script with long stretches of picture and no description at all is not handed over in
+            // silence: the describer is told how many there are (the video may need another try)
+            double empty = density switch { Density.Detailed => 30, Density.Essential => 90, _ => 45 };
+            double cursor = 0;
+            int stretches = 0;
+            foreach (var l in result.Lines.OrderBy(l => l.Time))
+            {
+                if (l.Time - cursor > empty) stretches++;
+                cursor = Math.Max(cursor, l.Time);
+            }
+            if (total - cursor > empty) stretches++;
+            if (stretches > 0)
+            {
+                result.EmptyStretches = stretches;
+                result.Warnings.Add("sparse");
+            }
             return result;
         }
+
+        /// <summary>The longest time filling the gaps of one part may take.</summary>
+        private const int GapFillMinutes = 6;
 
         private static double MaxGap(Density d) => d switch { Density.Detailed => 8, Density.Normal => 14, _ => double.MaxValue };
 
@@ -229,6 +278,30 @@ namespace UltraAudioDescriptionMaker.Ai
             _ =>
                 "- Describe the important changes: a new place, a new person, important actions and expressions. Do not leave the picture undescribed for more than about 15 seconds when something new is seen."
         };
+
+        /// <summary>Credits are summed up, never read name by name (that would run minutes past the picture).</summary>
+        private const string CreditsRule =
+            "- Credits and other long lists of names: do NOT read them. Say once that the credits roll (with the title, or the one name shown first, such as the director), then describe only what happens in the picture beside them.";
+
+        /// <summary>
+        /// Dialogue a viewer cannot understand: the AI writes its translation as a "TR:" line at the
+        /// moment the speech begins; the program speaks it (with the second voice, when there is one).
+        /// </summary>
+        private static string ForeignRule(string lang, string mode)
+        {
+            string target = Languages.PromptName(lang);
+            string which = mode switch
+            {
+                "Off" => null,
+                "All" => $"someone speaks any language other than {target}",
+                _ => $"someone speaks a language that is different from the main language of the video and also different from {target} (for example a short scene in another language)"
+            };
+            if (which == null) return null;
+            return "FOREIGN-LANGUAGE DIALOGUE: when " + which + ", a blind viewer cannot read the subtitles. " +
+                   $"At the moment that speech begins, write a line whose text starts with \"TR:\" followed by a short, natural translation into {target} of what is said " +
+                   "(for example: 01:12.5 | TR: Where are you going?). One TR line per sentence or short exchange, at the moment it is said. " +
+                   "Still list that speech in the dialogue map. Subtitles burned into the picture are translated the same way, as TR lines.";
+        }
 
         private static string MainPrompt(string lang, double total, double from, double to, string before, Density density)
         {
@@ -243,8 +316,12 @@ namespace UltraAudioDescriptionMaker.Ai
             sb.AppendLine("- Keep each description short enough to be spoken before the next thing happens and, wherever possible, before someone speaks: about 2.5 words per second of free time. When almost no time is free, use only the most important words (\"Ana runs out.\").");
             sb.AppendLine();
             sb.AppendLine("CONTENT:");
-            sb.AppendLine("- Describe what a blind viewer needs to follow it: who is there, what they do, where, important changes, facial expressions and gestures that matter, and any text on screen (titles, signs, messages, credits) — read that text out.");
+            sb.AppendLine("- Describe what a blind viewer needs to follow it: who is there, what they do, where, important changes, facial expressions and gestures that matter, and any text on screen (titles, signs, messages) — read that text out.");
+            sb.AppendLine("- When you read text from the screen, put the text itself in double quotation marks (Text: \"The End\").");
+            sb.AppendLine(CreditsRule);
             sb.AppendLine(DensityRule(density));
+            sb.AppendLine("- A picture that changes slowly (a landscape coming closer, a long flight or drive) still needs descriptions along the way: say what has come closer, what new details appear, and what each part of the screen shows when it is split into several views.");
+            sb.AppendLine("- When someone talks almost all the time (a commentator, a radio voice, a narrator) and something important is seen, describe it anyway, very briefly, over the speech.");
             sb.AppendLine("- Do not describe what can be heard (the music, what is said). Do not interpret or guess feelings that are not shown.");
             sb.AppendLine("- No camera words (shot, close-up, frame, camera). Do not repeat what is still true; describe only changes. Complete sentences only.");
             sb.AppendLine("- Once a character's name is clear from the dialogue or the screen, use it; until then use a short consistent description (\"the girl in the red coat\").");
@@ -252,6 +329,12 @@ namespace UltraAudioDescriptionMaker.Ai
             sb.AppendLine();
             sb.AppendLine("DIALOGUE MAP: also list every stretch in this part where someone speaks or sings, so the program knows where the dialogue is.");
             sb.AppendLine();
+            string foreign = ForeignRule(lang, AppSettings.Current.ForeignDialogue);
+            if (foreign != null)
+            {
+                sb.AppendLine(foreign);
+                sb.AppendLine();
+            }
             sb.AppendLine("Times are measured from the START OF THE WHOLE VIDEO, in minutes:seconds.tenths (minutes may go past 59, for example 95:20.5).");
             if (!string.IsNullOrWhiteSpace(before))
             {
@@ -272,10 +355,23 @@ namespace UltraAudioDescriptionMaker.Ai
             foreach (var l in have.OrderBy(l => l.Time)) sb.AppendLine($"{Clock(l.Time)} | {l.Text}");
             sb.AppendLine("These stretches still have NO description, although the picture goes on:");
             foreach (var g in gaps) sb.AppendLine($"{Clock(g.From)} – {Clock(g.To)}");
-            sb.AppendLine("Write the missing descriptions, ONLY inside those stretches, about what is seen there that has not been described yet.");
+            sb.AppendLine("Write the missing descriptions, ONLY inside those stretches.");
+            // concrete moments: without them a slowly changing picture (a landscape coming closer, a long
+            // flight) is often judged "nothing new" and the whole stretch comes back empty
+            double step = MaxGap(density) == double.MaxValue ? 14 : MaxGap(density);
+            var moments = new List<string>();
+            foreach (var g in gaps)
+                for (double t = g.From + Math.Min(2, (g.To - g.From) / 2); t < g.To - 1; t += step) moments.Add(Clock(t));
+            if (moments.Count > 0)
+            {
+                sb.AppendLine("Write one description at or near (within 3 seconds of) EACH of these moments: " + string.Join(", ", moments) + ".");
+                sb.AppendLine("- Even when the picture changes only slowly, describe what is seen at that moment: what has come closer or moved, new details (shapes, colours, objects), " +
+                              "and what each part of the screen shows when it is split into several views. Never leave a moment out because \"nothing new happens\".");
+            }
             sb.AppendLine("- Each one starts at the exact moment its action begins (MM:SS.s, with tenths). Short, complete sentences in the present tense, about 2.5 words per second of free time.");
-            sb.AppendLine(DensityRule(density));
+            sb.AppendLine("- Describe over the speech when the picture shows something important and there is no pause: keep it very short then.");
             sb.AppendLine("- No camera words. Do not repeat the existing descriptions. Keep the same names.");
+            sb.AppendLine(CreditsRule);
             sb.AppendLine($"- Write in {Languages.PromptName(lang)}.");
             sb.AppendLine("Times are measured from the START OF THE WHOLE VIDEO.");
             sb.AppendLine("Answer ONLY with the new lines, in this exact form, nothing else:");
@@ -326,8 +422,16 @@ namespace UltraAudioDescriptionMaker.Ai
                 if (!m.Success) continue;
                 double? t = ReadTime(m.Groups[1].Value);
                 if (t == null) continue;
-                string text = m.Groups[2].Value.Trim().Trim('"', '“', '”', '„');
+                string text = m.Groups[2].Value.Trim();
+                // a translation line keeps its "TR:" mark (written the same way every time)
+                var tr = Regex.Match(text, @"^(?:TR|TRANSLATION|PREVOD)\s*:\s*", RegexOptions.IgnoreCase);
+                bool isTr = tr.Success;
+                if (isTr) text = text.Substring(tr.Length);
+                // quotes around the whole line are dropped; quotes inside it (text read from the screen) stay
+                if (text.Length > 1 && (text[0] is '"' or '“' or '„') && (text[^1] is '"' or '”' or '“') && text.Count(c => c is '"' or '“' or '”' or '„') == 2)
+                    text = text.Substring(1, text.Length - 2).Trim();
                 if (text.Length < 2) continue;
+                if (isTr) text = AdLine.TranslationMark + text;
                 if (lang == "sr") text = SerbianLatin(text);
                 lines.Add(new AdLine { Time = Math.Round(t.Value, 1), Text = text });
             }
