@@ -13,6 +13,13 @@ Audio description for videos in the browser (Microsoft Edge and Google Chrome): 
 
 Sites that protect their video with DRM (most paid streaming services) do not let any extension see the picture. The extension detects this and says so; scripts loaded from a file still work there.
 
+## Install
+
+- **Microsoft Edge:** [Ultra Audio Description on Microsoft Edge Add-ons](https://microsoftedge.microsoft.com/addons/detail/hbocjgambmmmpkidmnfdomckgnhohbke) — choose **Get**, then **Add extension**. Updates arrive automatically.
+- **Google Chrome:** not in the Chrome Web Store yet; load it from the release zip as described in [Install while developing](#install-while-developing).
+
+After installing, open the menu (`Alt+Shift+A`) → *Options and keys* and add a Gemini key (or choose a local Ollama model); the steps are there.
+
 ## Keyboard
 
 | Keys | Action |
@@ -36,7 +43,7 @@ Nothing runs on a page until you turn it on there. Settings, the key and the scr
 
 ## Publishing
 
-The texts for the Chrome Web Store and Microsoft Edge Add-ons (descriptions in English and Serbian, permission justifications, data usage) are in [STORE_LISTING.md](STORE_LISTING.md). The GitHub workflow packs this folder into `UltraAudioDescription-extension-<version>.zip`, ready to upload to both stores.
+The texts for the Chrome Web Store and Microsoft Edge Add-ons (descriptions in English and Serbian, permission justifications, data usage) are in [STORE_LISTING.md](STORE_LISTING.md). The GitHub workflow packs this folder into `UltraAudioDescription-extension-<version>.zip`, ready to upload to both stores. The extension is live on [Microsoft Edge Add-ons](https://microsoftedge.microsoft.com/addons/detail/hbocjgambmmmpkidmnfdomckgnhohbke).
 
 ## Author
 

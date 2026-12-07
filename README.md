@@ -9,7 +9,7 @@ It comes in three parts that work together:
 | Part | What it is for | Get it |
 |---|---|---|
 | [**Windows program**](#the-windows-program) | Write, check, voice and export audio description for any video file or video link | [Installer or zip](../../releases/latest) |
-| [**Browser extension**](#the-browser-extension) | Hear descriptions while you watch on YouTube and other sites, in Microsoft Edge and Google Chrome | [Extension zip](../../releases/latest) |
+| [**Browser extension**](#the-browser-extension) | Hear descriptions while you watch on YouTube and other sites, in Microsoft Edge and Google Chrome | [Microsoft Edge Add-ons](https://microsoftedge.microsoft.com/addons/detail/hbocjgambmmmpkidmnfdomckgnhohbke) · [Extension zip](../../releases/latest) |
 | [**Android app**](#the-android-app) | Share a video from the YouTube app and watch it with descriptions on the phone | [APK](../../releases/latest) |
 
 It is part of the [Ultra suite](https://github.com/demirajvazi10-max) of accessible creative software, built on the audio description engine of Ultra Video Editor. It is made for anyone who describes or watches videos — independent filmmakers, YouTubers, schools, organisations, professional describers and viewers — and it works the same with a screen reader (JAWS, NVDA, Narrator, TalkBack) and with a mouse or touch.
@@ -50,7 +50,7 @@ Everything is on the [Releases](../../releases/latest) page. Each release has fo
 |---|---|
 | `UltraAudioDescriptionMaker-Setup-….exe` | **Windows installer**, in English or Serbian. No administrator rights needed. |
 | `UltraAudioDescriptionMaker-v…-win-x64.zip` | **Windows program without installing**: unpack it anywhere and start `UltraAudioDescriptionMaker.exe`. |
-| `UltraAudioDescription-extension-….zip` | **Browser extension** for Edge and Chrome — see [installing the extension](#installing-the-extension). |
+| `UltraAudioDescription-extension-….zip` | **Browser extension** for Chrome (in Edge, install it from [Microsoft Edge Add-ons](https://microsoftedge.microsoft.com/addons/detail/hbocjgambmmmpkidmnfdomckgnhohbke)) — see [installing the extension](#installing-the-extension). |
 | `UltraAudioDescriptionMaker-v…-android.apk` | **Android app** — see [installing the app](#installing-the-app). |
 
 On Windows nothing else has to be installed: the .NET runtime is included, and **FFmpeg is downloaded by the program itself** the first time it starts.
@@ -198,10 +198,17 @@ Sites that protect their video with DRM (most paid streaming services) do not le
 
 ### Installing the extension
 
-The extension has been submitted to Microsoft Edge Add-ons and is waiting for Microsoft's review. Until it appears there:
+**In Microsoft Edge** — the extension is published on Microsoft Edge Add-ons:
+
+1. Open [Ultra Audio Description on Microsoft Edge Add-ons](https://microsoftedge.microsoft.com/addons/detail/hbocjgambmmmpkidmnfdomckgnhohbke) and choose **Get**, then **Add extension**.
+2. Open the extension's menu (`Alt+Shift+A`) → **Options and keys**, and add a [Gemini key](#getting-the-keys) (or choose a local Ollama model).
+
+Updates arrive automatically.
+
+**In Google Chrome** (or Edge without the store) — the extension is not in the Chrome Web Store yet, so it is loaded from the release zip:
 
 1. Download `UltraAudioDescription-extension-….zip` from [Releases](../../releases/latest) and unpack it into a folder you keep.
-2. Open `edge://extensions` (or `chrome://extensions`) and turn on **Developer mode**.
+2. Open `chrome://extensions` (or `edge://extensions`) and turn on **Developer mode**.
 3. Choose **Load unpacked** and select the unpacked folder.
 4. Open the extension's menu (`Alt+Shift+A`) → **Options and keys**, and add a [Gemini key](#getting-the-keys).
 
