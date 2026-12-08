@@ -3,7 +3,7 @@
   "name": "Ultra Audio Description",
   "short_name": "Ultra AD",
   "version": "0.1.0",
-  "description": "Audio description for web videos: a voice tells what happens on screen, at the moment it happens. YouTube, and any site that allows it.",
+  "description": "Audio description for web videos: a voice tells what happens on screen, the moment it happens. YouTube and other sites.",
   "author": "Demir Ajvazi",
   "homepage_url": "https://github.com/demirajvazi10-max",
   "minimum_chrome_version": "116",
